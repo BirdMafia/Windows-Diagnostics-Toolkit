@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Windows diagnostics report</title><style>body{font:16px system-ui,sans-serif;background:#f4f6fa;color:#182335;max-width:1080px;margin:32px auto;padding:0 20px}h1{font-size:30px}section{background:white;border:1px solid #dce3ec;border-radius:10px;padding:20px;margin:18px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;border-bottom:1px solid #dde3eb;padding:10px;vertical-align:top}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fb;padding:14px}small{color:#536279}</style></head><body><h1>Windows Diagnostics Toolkit</h1>
+<p>Mode: <strong>demo</strong> · Privacy: minimal · UTC: 2026-10-05T00:46:38.4390900Z</p>
+<section><h2>Assessment: incomplete</h2><p>Warnings: 2 · Failed checks: 1</p><small>A snapshot and sampled logs, not a comprehensive health or security audit. No remediation was performed.</small></section>
+<section><h2>Findings</h2><table><thead><tr><th>Severity</th><th>Check</th><th>Evidence</th></tr></thead><tbody>
+<tr><td>warning</td><td>disks</td><td>Drive C: has at most 15% free capacity.</td></tr>
+<tr><td>warning</td><td>services</td><td>Automatic service DemoAgent is stopped. Trigger-start or intentionally stopped services can be normal.</td></tr>
+<tr><td>unknown</td><td>events</td><td>Collection failed; this check cannot be assessed.</td></tr>
+</tbody></table></section><section><h2>Collection status</h2><table><thead><tr><th>Check</th><th>Status</th><th>Duration ms</th><th>Error code</th></tr></thead><tbody>
+<tr><td>system</td><td>ok</td><td>4</td><td></td></tr>
+<tr><td>cpu</td><td>ok</td><td>3</td><td></td></tr>
+<tr><td>memory</td><td>ok</td><td>3</td><td></td></tr>
+<tr><td>disks</td><td>ok</td><td>4</td><td></td></tr>
+<tr><td>services</td><td>ok</td><td>6</td><td></td></tr>
+<tr><td>events</td><td>failed</td><td>2</td><td>permission_denied</td></tr>
+<tr><td>network</td><td>ok</td><td>4</td><td></td></tr>
+<tr><td>connectivity</td><td>skipped</td><td>0</td><td></td></tr>
+</tbody></table></section>
+<section><h2>system</h2><pre>{
+  &quot;OsName&quot;: &quot;Windows Demo Edition&quot;,
+  &quot;Version&quot;: &quot;10.0&quot;,
+  &quot;Build&quot;: &quot;synthetic&quot;,
+  &quot;LastBootUtc&quot;: &quot;2026-10-03T00:00:00Z&quot;,
+  &quot;UptimeHours&quot;: 12,
+  &quot;ComputerName&quot;: &quot;[omitted]&quot;
+}</pre></section>
+<section><h2>cpu</h2><pre>{
+  &quot;Processors&quot;: [
+    {
+      &quot;Name&quot;: &quot;Synthetic CPU&quot;,
+      &quot;LoadPercent&quot;: 17,
+      &quot;Cores&quot;: 4,
+      &quot;LogicalProcessors&quot;: 8
+    }
+  ],
+  &quot;MaxLoadPercent&quot;: 17
+}</pre></section>
+<section><h2>memory</h2><pre>{
+  &quot;TotalGiB&quot;: 16,
+  &quot;FreeGiB&quot;: 8,
+  &quot;UsedPercent&quot;: 50
+}</pre></section>
+<section><h2>disks</h2><pre>{
+  &quot;Disks&quot;: [
+    {
+      &quot;Drive&quot;: &quot;C:&quot;,
+      &quot;SizeGiB&quot;: 100,
+      &quot;FreeGiB&quot;: 5,
+      &quot;FreePercent&quot;: 5
+    }
+  ]
+}</pre></section>
+<section><h2>services</h2><pre>{
+  &quot;Count&quot;: 2,
+  &quot;Services&quot;: [
+    {
+      &quot;Name&quot;: &quot;DemoAgent&quot;,
+      &quot;DisplayName&quot;: &quot;Synthetic automatic service&quot;,
+      &quot;State&quot;: &quot;Stopped&quot;,
+      &quot;StartMode&quot;: &quot;Auto&quot;
+    },
+    {
+      &quot;Name&quot;: &quot;DemoWorker&quot;,
+      &quot;DisplayName&quot;: &quot;Synthetic manual service&quot;,
+      &quot;State&quot;: &quot;Stopped&quot;,
+      &quot;StartMode&quot;: &quot;Manual&quot;
+    }
+  ]
+}</pre></section>
+<section><h2>events</h2><pre>null</pre></section>
+<section><h2>network</h2><pre>{
+  &quot;AdapterCount&quot;: 1,
+  &quot;Adapters&quot;: [
+    {
+      &quot;Adapter&quot;: &quot;adapter-1&quot;,
+      &quot;DhcpEnabled&quot;: true,
+      &quot;AddressCount&quot;: 1,
+      &quot;Addresses&quot;: [],
+      &quot;Gateways&quot;: [],
+      &quot;DnsServers&quot;: [],
+      &quot;MacAddress&quot;: &quot;[omitted]&quot;
+    }
+  ]
+}</pre></section>
+<section><h2>connectivity</h2><pre>null</pre></section>
+</body></html>

@@ -1,0 +1,8 @@
+.local/
+.tools/
+TestResults/
+*.tmp
+.env
+.env.*
+Thumbs.db
+.DS_Store

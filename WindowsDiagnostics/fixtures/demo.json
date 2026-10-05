@@ -1,0 +1,12 @@
+{
+  "Sections": [
+    {"Name":"system","Status":"ok","DurationMs":4,"ErrorCode":null,"Data":{"OsName":"Windows Demo Edition","Version":"10.0","Build":"synthetic","LastBootUtc":"2026-10-03T00:00:00Z","UptimeHours":12,"ComputerName":"[omitted]"}},
+    {"Name":"cpu","Status":"ok","DurationMs":3,"ErrorCode":null,"Data":{"Processors":[{"Name":"Synthetic CPU","LoadPercent":17,"Cores":4,"LogicalProcessors":8}],"MaxLoadPercent":17}},
+    {"Name":"memory","Status":"ok","DurationMs":3,"ErrorCode":null,"Data":{"TotalGiB":16,"FreeGiB":8,"UsedPercent":50}},
+    {"Name":"disks","Status":"ok","DurationMs":4,"ErrorCode":null,"Data":{"Disks":[{"Drive":"C:","SizeGiB":100,"FreeGiB":5,"FreePercent":5}]}},
+    {"Name":"services","Status":"ok","DurationMs":6,"ErrorCode":null,"Data":{"Count":2,"Services":[{"Name":"DemoAgent","DisplayName":"Synthetic automatic service","State":"Stopped","StartMode":"Auto"},{"Name":"DemoWorker","DisplayName":"Synthetic manual service","State":"Stopped","StartMode":"Manual"}]}},
+    {"Name":"events","Status":"failed","DurationMs":2,"ErrorCode":"permission_denied","Data":null},
+    {"Name":"network","Status":"ok","DurationMs":4,"ErrorCode":null,"Data":{"AdapterCount":1,"Adapters":[{"Adapter":"adapter-1","DhcpEnabled":true,"AddressCount":1,"Addresses":[],"Gateways":[],"DnsServers":[],"MacAddress":"[omitted]"}]}},
+    {"Name":"connectivity","Status":"skipped","DurationMs":0,"ErrorCode":null,"Data":null}
+  ]
+}
