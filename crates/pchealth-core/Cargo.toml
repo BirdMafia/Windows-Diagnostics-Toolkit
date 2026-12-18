@@ -1,0 +1,17 @@
+[package]
+name = "pchealth-core"
+description = "Cross-platform, read-only PC health checks with honest results"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+sysinfo.workspace = true
+wait-timeout.workspace = true
+dirs.workspace = true
+base64.workspace = true

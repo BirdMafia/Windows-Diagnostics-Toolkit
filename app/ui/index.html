@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PC Health</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="var(--accent)"/><path d="M6 17h6l2-5 3.5 10 2.5-7 1.5 2H26" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>PC Health</span>
+      <span id="demo-badge" class="badge" hidden>Demo data</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="overview" role="tab">Overview</button>
+      <button class="tab" data-view="checks" role="tab">All checks</button>
+      <button class="tab" data-view="history" role="tab">History</button>
+      <button class="tab" data-view="settings" role="tab">Settings</button>
+    </nav>
+    <div class="actions">
+      <span id="status-line" class="muted"></span>
+      <button id="run-btn" class="primary">Run check</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="view-overview" class="view">
+      <div id="empty" class="card empty" hidden>
+        <h2>No checks yet</h2>
+        <p class="muted">PC Health looks at storage, updates, drivers, security, crashes and battery, then tells you in plain words what to fix. It only reads; it never changes anything.</p>
+        <div class="row">
+          <button class="primary" data-action="run">Check this computer</button>
+          <button data-action="demo">See an example first</button>
+        </div>
+      </div>
+
+      <div id="summary" class="card summary" hidden>
+        <div class="ring" id="ring"></div>
+        <div class="summary-text">
+          <div id="overall" class="overall"></div>
+          <div id="checked-at" class="muted"></div>
+          <div class="counts">
+            <div><b id="count-critical">0</b><span>critical</span></div>
+            <div><b id="count-warning">0</b><span>warnings</span></div>
+            <div><b id="count-info">0</b><span>tips</span></div>
+          </div>
+        </div>
+        <div class="summary-actions">
+          <button id="export-btn">Open full report</button>
+        </div>
+      </div>
+      <div id="incomplete" class="banner" hidden></div>
+
+      <h2 id="findings-heading" hidden>What needs attention</h2>
+      <div id="findings"></div>
+    </section>
+
+    <section id="view-checks" class="view" hidden>
+      <div class="card"><table class="checks"><thead><tr><th>Check</th><th>Status</th><th>Result</th></tr></thead><tbody id="checks-body"></tbody></table></div>
+      <div id="drivers-card"></div>
+    </section>
+
+    <section id="view-history" class="view" hidden>
+      <div class="card">
+        <h3>Health score</h3>
+        <div id="score-chart" class="chart"></div>
+      </div>
+      <div class="card">
+        <h3>Free space</h3>
+        <div id="disk-chart" class="chart"></div>
+        <div id="forecasts" class="muted"></div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view" hidden>
+      <form id="settings" class="card settings">
+        <label>Check automatically
+          <select name="schedule">
+            <option value="daily">Every day</option>
+            <option value="weekly">Every week</option>
+            <option value="off">Only when I click Run check</option>
+          </select>
+        </label>
+        <label class="toggle"><input type="checkbox" name="notify"> Notify me about new problems</label>
+        <label class="toggle"><input type="checkbox" name="launch_at_login"> Start PC Health when I log in (runs in the tray)</label>
+        <label class="toggle"><input type="checkbox" name="check_updates"> Look up pending updates and drivers (uses the network, can take a minute)</label>
+        <label class="toggle"><input type="checkbox" name="details"> Include computer name, addresses and log messages in reports</label>
+        <p class="muted small">Everything stays on this computer. Reports and history are saved in your user data folder.</p>
+        <div class="row"><button class="primary" type="submit">Save</button><span id="settings-saved" class="muted" hidden>Saved</span></div>
+      </form>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

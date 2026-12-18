@@ -1,106 +1,116 @@
-# Windows Diagnostics Toolkit
+# PC Health
 
-[![Windows checks](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/actions/workflows/windows.yml/badge.svg)](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/actions/workflows/windows.yml)
+[![CI](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/actions/workflows/ci.yml)
 
-A PowerShell automation tool that turns local Windows diagnostics into a structured JSON report and a standalone HTML report. Unavailable collectors stay visible as **unknown**, so a permission failure cannot silently become a clean result.
+PC Health checks your computer and tells you, in plain words, what needs fixing before it turns into a problem. It runs on **Windows, macOS and Linux**, sits in the system tray, checks on a schedule, and warns you when something new goes wrong, such as a drive that will be full in a few weeks, a device without a working driver, or security updates that have been waiting too long.
 
-This portfolio project demonstrates Windows systems automation, defensive error handling, machine-readable output, and automated verification. It complements [Alert Triage Automation](https://github.com/BirdMafia/Alert-Triage-Automation) with endpoint diagnostics. It is an independent learning project, with no affiliation to Microsoft or CrowdStrike.
+Everything runs locally and read-only. Nothing is uploaded and nothing on the computer is changed.
 
-## Try the synthetic demo
+![Overview with health score and findings](docs/screenshots/overview.png)
 
-Use **PowerShell 7.2 or newer** (`pwsh`), rather than Windows PowerShell 5.1. Live collection requires Windows; the demo itself does not query the host.
+| All checks | History and disk forecast |
+| --- | --- |
+| ![All checks table](docs/screenshots/checks.png) | ![History charts](docs/screenshots/history.png) |
 
-```powershell
-git clone https://github.com/BirdMafia/Windows-Diagnostics-Toolkit.git
-cd Windows-Diagnostics-Toolkit
-pwsh -NoProfile -File ./Invoke-Diagnostics.ps1 -Demo
+## What it checks
+
+| Check | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| Storage, plus a "full in N days" forecast | ✓ | ✓ | ✓ |
+| Memory and processor load, with the busiest apps | ✓ | ✓ | ✓ |
+| Pending updates, security updates, restart needed | Windows Update | Software Update | apt, dnf, pacman |
+| Drivers: broken devices, driver updates, old graphics drivers | Device Manager + Windows Update | Included in macOS updates | Firmware via fwupd |
+| Firewall and drive encryption | ✓ (BitLocker) | ✓ (FileVault) | ✓ (ufw, firewalld, LUKS) |
+| Antivirus on and up to date | ✓ | n/a | n/a |
+| Built-in protections | | Gatekeeper, SIP | AppArmor, SELinux |
+| Background services that crashed | Windows services | launchd jobs | systemd units |
+| Crashes, unexpected shutdowns, system errors | Event Log | Crash reports | systemd journal |
+| Battery wear | ✓ | ✓ | ✓ |
+| Startup apps, time since restart, network | ✓ | ✓ | ✓ |
+
+Every finding comes with a severity (critical, warning or tip) and a "What to do" step written for non-experts.
+
+### Honest results
+
+A check that could not run is shown as **unknown, not healthy**. If the event log needs administrator rights, or the update service is unreachable, the report says so and marks the run incomplete, so a permission problem can never pass for a clean bill of health. The same goes for individual facts: if drive encryption can't be read, it is reported as unknown rather than off.
+
+## Install
+
+Download the installer for your system from [Releases](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/releases): `.msi` or `.exe` for Windows, `.dmg` for macOS, `.AppImage` or `.deb` for Linux. Early builds are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will ask you to confirm before opening them.
+
+Closing the window keeps PC Health running in the tray. From the tray menu you can open it, run a check, or quit.
+
+## Command line
+
+The same checks are available as `pchealth`, for scripts and IT work:
+
+```sh
+pchealth                       # run all checks, print a summary, save JSON + HTML reports
+pchealth --demo                # example data, reads nothing from this computer
+pchealth --format json         # full report on stdout
+pchealth --no-update-check     # skip the slow update/driver lookup
+pchealth --skip battery,events # leave out some checks
+pchealth --details             # include computer name, addresses and log messages
+pchealth --fail-on warning     # exit 3 if anything needs attention (for monitoring)
+pchealth history               # recent runs from local history
 ```
 
-Open `.local/reports/diagnostics.html`. The demo intentionally exits **2**: it contains low disk space, a stopped automatic service, and an unavailable event-log collector. Expected assessment: `incomplete`, two warnings, one failed check. It performs no CIM queries, reads no event logs, and makes no connectivity requests.
+| Exit code | Meaning |
+| --- | --- |
+| 0 | All requested checks ran |
+| 2 | Some checks could not run; results are partial |
+| 3 | A finding met `--fail-on` |
+| 1 | Bad input or the report could not be written |
 
-Committed examples: [JSON](examples/demo/diagnostics.json) · [HTML source](examples/demo/diagnostics.html). Download the HTML to view it locally; it needs no server or internet connection.
+Reports, history and settings are stored in your user data folder under `PC Health` (for example `%LOCALAPPDATA%\PC Health` on Windows). The CLI and the app share the same history.
 
-## Collect local Windows diagnostics
+### Report format
 
-```powershell
-pwsh -NoProfile -File ./Invoke-Diagnostics.ps1
-pwsh -NoProfile -File ./Invoke-Diagnostics.ps1 -EventHours 6 -EventLimit 10
-pwsh -NoProfile -File ./Invoke-Diagnostics.ps1 -ConnectivityTarget localhost
-```
+Reports use JSON schema `2.0`. Each check is `{"status": "ok", "data": {...}}`, `{"status": "failed", "error_code": "permission_denied"}`, `{"status": "skipped", "reason": "..."}` or `{"status": "unsupported"}`. Findings carry stable codes such as `DISK_LOW_SPACE`, `DISK_FILLING_UP`, `SECURITY_UPDATES_PENDING`, `DRIVER_PROBLEM` and `FIREWALL_OFF` for automation. The HTML report is a single self-contained file with no scripts or remote assets.
 
-The default output directory is `.local/reports`, ignored by Git. Each run replaces `diagnostics.json` and `diagnostics.html`. Use `-OutputDirectory` to choose another location. Do not dot-source the CLI script: its exit codes are intended for a separate process.
+## Privacy
 
-| Check | Collected data | Finding rule |
-| --- | --- | --- |
-| System | OS version/build, boot time, uptime | Collection availability |
-| CPU | Processor/core counts and load snapshot | Maximum processor load ≥85% |
-| Memory | Visible physical memory, free memory, usage | Used memory ≥90% |
-| Fixed disks | Capacity and free space | Free capacity ≤15% |
-| Services | Name, display name, state, start mode | Automatic service is stopped |
-| Events | Recent critical/error events in System and Application | Any sampled events |
-| Network | IP-enabled adapter count, DHCP state, address count | No IP-enabled adapters |
-| Connectivity | One ICMP probe per explicitly supplied target | Target does not answer |
+By default, reports leave out the computer name, network addresses and log message text. `--details` (or the matching setting in the app) adds them. This is not anonymization: hardware, app names and timestamps remain, so review a report before sharing it. The update and driver lookup asks your operating system's own update tools, which may contact Microsoft, Apple or your Linux distribution as they normally would. PC Health itself sends nothing anywhere.
 
-Connectivity is skipped by default. Accepts at most five IP addresses or DNS names; URLs are rejected. Each probe uses a two-second ping timeout, though DNS resolution can take longer. No service changes or recovery actions are performed.
-
-Event collection defaults to a 24-hour window and 20 events per log. `-EventHours` accepts 1–168; `-EventLimit` accepts 1–100 per log. A `Truncated` flag indicates that additional matching events exist. If either log cannot be read, the event section is marked failed rather than reporting a misleading total.
-
-## Privacy and result semantics
-
-Minimal mode omits computer name, adapter descriptions, IP addresses, gateways, DNS servers, MAC addresses, event messages, and connectivity target identifiers. **It is not anonymization**: OS/hardware details, service names, event providers, IDs and timestamps remain in the report. Review reports before sharing them.
-
-`-Details` opts into identifiers and event messages (up to 2,000 characters per event). Reports remain local in both modes. Only synthetic examples are included in this repository. HTML escapes collected text and contains no scripts or remote assets. Each output file is replaced atomically; the JSON/HTML pair is not a single transaction.
-
-| Overall status | Meaning | CLI exit code |
-| --- | --- | --- |
-| `no_findings` | All requested collectors completed; configured rules found nothing | 0 |
-| `warning` | Collection completed with one or more findings | 0 |
-| `incomplete` | At least one collector failed; other results remain available | 2 |
-| Fatal error | Invalid input, unsupported platform, or output failure | 1 |
-
-Warnings are troubleshooting prompts. Stopped automatic services can be normal with trigger-start behavior; ICMP may be filtered; historical errors do not prove a current problem. CPU and memory readings are snapshots. This is not an endpoint security audit or a health certification. Some environments restrict CIM or event-log access; failed sections explicitly report `permission_denied` or `collection_failed` without exposing raw exception messages.
-
-## Module API
-
-```powershell
-Import-Module ./WindowsDiagnostics/WindowsDiagnostics.psd1
-$report = Get-WdtDiagnosticReport -Demo
-$report.Assessment
-Export-WdtReport -Report $report -OutputDirectory ./.local/custom
-```
-
-Schema `1.0` has `GeneratedUtc`, `Mode`, `Privacy`, `Assessment`, and eight `Sections`. Each section has `Name`, `Status` (`ok`, `failed`, `skipped`), `DurationMs`, `ErrorCode`, and `Data`. Assessments include stable finding codes for downstream automation. The module returns objects; only the CLI translates collection completeness into process exit codes.
+## How it's built
 
 ```mermaid
 flowchart LR
-    CLI[CLI or module caller] --> Mode{Demo or live}
-    Mode --> Fixture[Synthetic fixture]
-    Mode --> Collectors[Read-only local collectors]
-    Fixture --> Assessment[Rules and explicit unknowns]
-    Collectors --> Assessment
-    Assessment --> JSON[JSON for automation]
-    Assessment --> HTML[Standalone HTML for review]
+    subgraph core [pchealth-core, Rust]
+        C[Collectors per OS] --> S[Snapshot]
+        S --> R[Rules and plain-language fixes]
+        H[(Local history)] --> F[Disk forecast] --> R
+        R --> Rep[Report: JSON and HTML]
+    end
+    CLI[pchealth CLI] --> core
+    App[Desktop app, Tauri 2] --> core
+    App --> Tray[Tray, schedule, notifications]
 ```
 
-## Tests and CI
+- `crates/pchealth-core`: collectors, parsers, rules, history, forecast and report rendering. System tools are run directly with timeouts (never through a shell), and on Windows through read-only PowerShell and CIM queries with no console window.
+- `crates/pchealth-cli`: the `pchealth` command.
+- `app/`: the desktop app. A Rust backend with a plain HTML, CSS and JavaScript dashboard, no frontend framework.
+- `legacy/powershell/`: the original Windows-only PowerShell toolkit this project grew from, still tested in CI.
 
-Run the test suite on Windows with PowerShell 7.2+ and Pester **5.7.1**:
+Parsers for all three systems are pure functions with fixture tests, so the Windows and macOS parsing logic is tested on every platform. CI runs lint and tests on Windows, macOS and Linux, then runs the live checks on each runner. Pushing a `v*` tag builds installers for all three systems.
 
-```powershell
-Save-Module Pester -RequiredVersion 5.7.1 -Path ./.tools -Repository PSGallery
-pwsh -NoProfile -File ./Run-Tests.ps1 -PesterPath ./.tools/Pester/5.7.1/Pester.psd1
+## Development
+
+```sh
+cargo test --workspace
+cargo run -p pchealth-cli -- --demo
+
+# Desktop app (Linux needs: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev)
+cd app && npm install && npm run dev
 ```
 
-The tests cover demo isolation, boundary rules, unit conversion, missing/invalid counters, permissions versus empty logs, event truncation, privacy defaults, target validation, HTML escaping, report replacement, and CLI exit behavior. Windows CI runs the suite and a live collection smoke check. Live CI reports are not uploaded as artifacts.
+## Roadmap
 
-Local validation was performed on Windows with PowerShell 7.6.5: all seven default live collectors completed; connectivity was skipped. Compatibility metadata declares 7.2+, but the minimum version has not been independently tested.
+- **One-click driver updates (v0.2):** install Microsoft-signed drivers from Windows Update and firmware through fwupd, with a restore point first. Drivers only ever come from the operating system's own update service.
+- **App updates and safe cleanups:** update installed apps through winget, Homebrew or the Linux package manager, clear junk files, and manage startup apps, each with undo.
+- **Backup check:** warn when Time Machine or File History stops running.
+- **Family and small-office view:** see every PC you look after in one place and get alerts on your phone.
 
-## Design references
+## License
 
-- [Microsoft: Get-CimInstance](https://learn.microsoft.com/en-us/powershell/module/cimcmdlets/get-ciminstance)
-- [Microsoft: Get-WinEvent](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.diagnostics/get-winevent)
-- [Microsoft: Test-Connection](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/test-connection)
-- [Microsoft: Win32_OperatingSystem memory counters](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem)
-- [Pester: mocking](https://pester.dev/docs/usage/mocking)
-
-Built with AI assistance as a portfolio learning project. Future work could add configurable rules, repeated samples, and report comparison. Automated remediation is outside this project's scope.
+MIT. See [LICENSE](LICENSE).

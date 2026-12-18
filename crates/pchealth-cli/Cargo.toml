@@ -1,0 +1,17 @@
+[package]
+name = "pchealth-cli"
+description = "Command-line PC health checks for Windows, macOS and Linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pchealth"
+path = "src/main.rs"
+
+[dependencies]
+pchealth-core.workspace = true
+clap = { version = "4", features = ["derive"] }
+serde_json.workspace = true
