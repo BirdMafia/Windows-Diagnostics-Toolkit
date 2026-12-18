@@ -21,6 +21,8 @@ pub struct Settings {
     pub details: bool,
     /// Ask the OS update service for pending updates and drivers.
     pub check_updates: bool,
+    /// Install driver updates automatically once a day (Windows, after setup).
+    pub auto_drivers: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             launch_at_login: false,
             details: false,
             check_updates: true,
+            auto_drivers: true,
         }
     }
 }

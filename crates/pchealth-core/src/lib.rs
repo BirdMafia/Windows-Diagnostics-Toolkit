@@ -9,6 +9,7 @@
 pub mod cmd;
 pub mod collect;
 pub mod demo;
+pub mod drivers;
 pub mod history;
 pub mod html;
 pub mod model;
