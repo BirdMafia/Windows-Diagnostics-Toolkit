@@ -26,7 +26,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis",
+      "dmg",
+      "app",
+      "appimage",
+      "deb"
+    ],
     "category": "Utility",
     "shortDescription": "Checks your computer's health and warns you before things break",
     "longDescription": "PC Health runs read-only checks on storage, updates, drivers, security, crashes and battery on Windows, macOS and Linux, explains each problem in plain language, and warns you before a disk fills up.",
@@ -36,6 +42,12 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
   }
 }

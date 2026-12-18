@@ -1,6 +1,7 @@
 //! Pure parsers for system tool output. They are compiled on every platform so
 //! the tests for all three operating systems run everywhere.
 
+pub mod drivers;
 pub mod linux;
 pub mod macos;
 pub mod windows;

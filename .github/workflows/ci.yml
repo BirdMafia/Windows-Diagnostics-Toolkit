@@ -59,6 +59,36 @@ jobs:
             test "$status" = ok || { echo "live check $check returned $status"; exit 1; }
           done
           jq '.assessment | {overall, score, complete, findings: [.findings[].code]}' live.json
+      - name: Driver scan
+        shell: bash
+        run: |
+          cargo run -q -p pchealth-cli -- drivers scan --no-lookup --json > drivers.json
+          jq '{computer, devices: (.devices | length), attention: [.devices[] | select(.status != "ok") | {name, problem}], note: .updates_note}' drivers.json
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            test "$(jq '.devices | length' drivers.json)" -gt 0 || { echo "no devices found"; exit 1; }
+          fi
+      - name: Driver updater end to end (Windows helper task, runs as SYSTEM)
+        if: runner.os == 'Windows'
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          cargo build -q -p pchealth-cli
+          $exe = (Resolve-Path target/debug/pchealth.exe).Path
+          & $exe drivers apply --dry-run --json
+          & $exe helper install
+          if ($LASTEXITCODE -ne 0) { throw 'helper install failed' }
+          & $exe helper status
+          schtasks.exe /Query /TN "\PC Health\Driver Updater" /V /FO LIST | Select-String 'Run As User|Task To Run'
+          icacls.exe "$env:ProgramData\PC Health\updater"
+          $result = "$env:ProgramData\PC Health\updater\last-run.json"
+          Remove-Item $result -ErrorAction SilentlyContinue
+          & $exe helper run
+          if ($LASTEXITCODE -ne 0) { throw 'could not start the helper task' }
+          $deadline = (Get-Date).AddMinutes(20)
+          while (-not (Test-Path $result) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10 }
+          if (-not (Test-Path $result)) { throw 'the helper did not write a result' }
+          Get-Content $result
+          & $exe helper uninstall
 
   legacy-powershell:
     name: Legacy PowerShell toolkit

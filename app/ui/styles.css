@@ -51,3 +51,11 @@ th { font-size: 12px; color: var(--muted); font-weight: 600; }
 .settings select { margin-left: 10px; font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .toggle input { margin-right: 8px; }
 .list { margin: 6px 0 0; padding-left: 18px; }
+.drivers-head .counts { margin-top: 10px; }
+.item { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.item:last-child { border-bottom: none; }
+.tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.tag.installed { color: var(--ok); border-color: var(--ok); } .tag.failed, .tag.rolled_back { color: var(--crit); border-color: var(--crit); }
+.tag.firmware { color: var(--warn); border-color: var(--warn); }
+details summary { cursor: pointer; font-weight: 600; }
+details table { margin-top: 10px; }

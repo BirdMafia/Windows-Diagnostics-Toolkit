@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use pchealth_core::collect::Options;
+use pchealth_core::drivers::{self, ApplyOptions, DeviceStatus, Outcome};
 use pchealth_core::history::History;
 use pchealth_core::model::{Severity, CHECK_IDS};
 use pchealth_core::rules::Thresholds;
@@ -30,6 +31,12 @@ struct Cli {
 enum Command {
     /// Run the checks (the default).
     Check(CheckArgs),
+    /// Scan devices and install driver updates.
+    #[command(subcommand)]
+    Drivers(DriversCmd),
+    /// Set up the background helper that installs drivers without prompts (Windows, needs admin).
+    #[command(subcommand)]
+    Helper(HelperCmd),
     /// Show recent runs from local history.
     History {
         /// How many runs to show.
@@ -39,6 +46,55 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum DriversCmd {
+    /// List every device, its driver and its status, and look up updates.
+    Scan {
+        /// Skip the update lookup (faster, no network).
+        #[arg(long)]
+        no_lookup: bool,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install driver updates from the system's trusted update service (needs admin or root).
+    Apply {
+        /// Show what would be installed without installing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Also install BIOS and firmware updates.
+        #[arg(long)]
+        include_firmware: bool,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a driver PC Health installed so Windows goes back to the previous one (needs admin).
+    Undo {
+        /// The driver package, e.g. oem42.inf, as shown by `pchealth drivers history`.
+        inf: String,
+    },
+    /// Show drivers PC Health has installed.
+    History,
+    /// Set whether the background helper also installs BIOS and firmware (needs admin).
+    Policy {
+        #[arg(long, value_parser = clap::builder::BoolishValueParser::new())]
+        include_firmware: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum HelperCmd {
+    /// Install or refresh the helper (run as administrator).
+    Install,
+    /// Remove the helper (run as administrator).
+    Uninstall,
+    /// Show whether the helper is set up.
+    Status,
+    /// Ask the helper to install driver updates now.
+    Run,
 }
 
 #[derive(Clone, Copy, ValueEnum, PartialEq)]
@@ -103,8 +159,15 @@ fn check_id(s: &str) -> Result<String, String> {
 }
 
 fn main() -> ExitCode {
+    // The background helper's scheduled task starts us with this one argument.
+    if std::env::args().nth(1).as_deref() == Some(drivers::RUN_UNATTENDED_ARG) {
+        let r = drivers::run_unattended();
+        return ExitCode::from(if r.error.is_some() { 1 } else { 0 });
+    }
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Drivers(cmd)) => drivers_cmd(cmd),
+        Some(Command::Helper(cmd)) => helper_cmd(cmd),
         Some(Command::History { limit, json }) => show_history(limit, json),
         Some(Command::Check(args)) => run_check(args),
         None => run_check(cli.check),
@@ -207,4 +270,179 @@ impl OverallLabel for pchealth_core::history::HistoryEntry {
     fn overall_label(&self) -> &'static str {
         self.overall.label()
     }
+}
+
+fn drivers_cmd(cmd: DriversCmd) -> ExitCode {
+    match cmd {
+        DriversCmd::Scan { no_lookup, json } => {
+            if !json && !no_lookup {
+                eprintln!(
+                    "Scanning devices and asking for driver updates. This can take a minute..."
+                );
+            }
+            let scan = match drivers::scan(!no_lookup) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: could not scan devices: {}", e.describe());
+                    return ExitCode::from(1);
+                }
+            };
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&scan).unwrap_or_default()
+                );
+                return ExitCode::SUCCESS;
+            }
+            let c = &scan.computer;
+            if c.manufacturer.is_some() || c.model.is_some() {
+                println!(
+                    "{} {}",
+                    c.manufacturer.as_deref().unwrap_or(""),
+                    c.model.as_deref().unwrap_or("")
+                );
+            }
+            println!(
+                "{} devices: {} without a driver, {} with a problem, {} on a generic driver",
+                scan.devices.len(),
+                scan.count(DeviceStatus::NoDriver),
+                scan.count(DeviceStatus::Problem),
+                scan.count(DeviceStatus::GenericDriver)
+            );
+            for d in scan
+                .devices
+                .iter()
+                .filter(|d| d.status != Some(DeviceStatus::Ok))
+            {
+                println!(
+                    "  ! {} ({})",
+                    d.name,
+                    d.problem.as_deref().unwrap_or("needs attention")
+                );
+            }
+            match &scan.updates {
+                Some(u) if u.is_empty() => println!("No driver updates waiting ({}).", scan.source),
+                Some(u) => {
+                    println!("{} updates from {}:", u.len(), scan.source);
+                    for x in u {
+                        let tag = if x.kind == drivers::UpdateKind::Firmware {
+                            " [firmware]"
+                        } else {
+                            ""
+                        };
+                        println!("  - {}{tag}", x.title);
+                    }
+                }
+                None => println!(
+                    "{}",
+                    scan.updates_note
+                        .as_deref()
+                        .unwrap_or("No update information.")
+                ),
+            }
+            ExitCode::SUCCESS
+        }
+        DriversCmd::Apply {
+            dry_run,
+            include_firmware,
+            json,
+        } => {
+            let r = drivers::apply(&ApplyOptions {
+                include_firmware,
+                dry_run,
+            });
+            if let Err(e) = drivers::record(&r) {
+                if !dry_run {
+                    eprintln!("warning: could not save the result: {e}");
+                }
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+            } else {
+                for i in &r.items {
+                    let label = match i.outcome {
+                        Outcome::Installed => "installed",
+                        Outcome::WouldInstall => "would install",
+                        Outcome::Skipped => "skipped",
+                        Outcome::Failed => "failed",
+                        Outcome::RolledBack => "undone",
+                    };
+                    match &i.detail {
+                        Some(d) => println!("[{label}] {} ({d})", i.update.title),
+                        None => println!("[{label}] {}", i.update.title),
+                    }
+                }
+                println!("{}", r.summary());
+            }
+            ExitCode::from(if r.error.is_some() || r.count(Outcome::Failed) > 0 {
+                1
+            } else {
+                0
+            })
+        }
+        DriversCmd::Undo { inf } => match drivers::undo(&inf) {
+            Ok(()) => {
+                println!("Removed {inf}. Windows is back on the previous driver.");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(1)
+            }
+        },
+        DriversCmd::History => {
+            let h = drivers::load_history();
+            if h.is_empty() {
+                println!("PC Health hasn't installed any drivers yet.");
+            }
+            for e in h {
+                println!(
+                    "{}  {}  {}{}",
+                    e.installed_utc,
+                    e.new_inf.as_deref().unwrap_or("-"),
+                    e.title,
+                    if e.undone { "  (undone)" } else { "" }
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        DriversCmd::Policy { include_firmware } => {
+            match (drivers::Policy { include_firmware }).save() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: could not save the policy (run as administrator): {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn helper_cmd(cmd: HelperCmd) -> ExitCode {
+    use pchealth_core::drivers::helper;
+    let result = match cmd {
+        HelperCmd::Install => std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .and_then(|exe| helper::install(&exe)),
+        HelperCmd::Uninstall => helper::uninstall(),
+        HelperCmd::Status => {
+            println!("{:?}", helper::status());
+            Ok(())
+        }
+        HelperCmd::Run => helper::start(),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn helper_cmd(_cmd: HelperCmd) -> ExitCode {
+    eprintln!("The background helper is only needed on Windows. On Linux, fwupd asks for permission itself.");
+    ExitCode::from(1)
 }

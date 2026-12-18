@@ -23,7 +23,20 @@ impl Output {
 
 /// Runs `program` and captures its output. Never goes through a shell.
 pub fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Output, ErrorCode> {
+    run_without_env(program, args, timeout, &[])
+}
+
+/// Like [`run`], but the child does not inherit the named environment variables.
+fn run_without_env(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+    remove_env: &[&str],
+) -> Result<Output, ErrorCode> {
     let mut command = Command::new(program);
+    for name in remove_env {
+        command.env_remove(name);
+    }
     command
         .args(args)
         .stdin(Stdio::null())
@@ -97,6 +110,15 @@ fn hide_window(_command: &mut Command) {}
 /// The script is passed with `-EncodedCommand` so no quoting can break it.
 #[cfg(windows)]
 pub fn powershell(script: &str, timeout: Duration) -> Result<String, ErrorCode> {
+    powershell_with_errors(script, timeout).map_err(|(code, _)| code)
+}
+
+/// Like [`powershell`], but a failure also carries PowerShell's error text.
+#[cfg(windows)]
+pub fn powershell_with_errors(
+    script: &str,
+    timeout: Duration,
+) -> Result<String, (ErrorCode, String)> {
     use base64::Engine;
     let full = format!(
         "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; \
@@ -104,7 +126,10 @@ pub fn powershell(script: &str, timeout: Duration) -> Result<String, ErrorCode> 
     );
     let utf16: Vec<u8> = full.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
-    let out = run(
+    // PSModulePath is dropped so Windows PowerShell builds its own. When PC Health
+    // is started from PowerShell 7, the inherited value points at modules that
+    // Windows PowerShell 5.1 cannot load (for example, Set-Acl fails).
+    let out = run_without_env(
         "powershell.exe",
         &[
             "-NoProfile",
@@ -115,13 +140,24 @@ pub fn powershell(script: &str, timeout: Duration) -> Result<String, ErrorCode> 
             &encoded,
         ],
         timeout,
-    )?;
+        &["PSModulePath"],
+    )
+    .map_err(|code| (code, String::new()))?;
     if !out.success() {
-        return Err(if looks_like_permission_error(&out.stderr) {
+        let code = if looks_like_permission_error(&out.stderr) {
             ErrorCode::PermissionDenied
         } else {
             ErrorCode::CollectionFailed
-        });
+        };
+        let text = out
+            .stderr
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(6)
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Err((code, text));
     }
     Ok(out.stdout)
 }

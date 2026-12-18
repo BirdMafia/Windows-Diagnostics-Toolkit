@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod driver_cmds;
 mod settings;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -259,6 +260,9 @@ fn start_scheduler(app: AppHandle) {
                     let _ = perform_check(&app);
                 }
             }
+            if settings.auto_drivers && driver_cmds::auto_update_due() {
+                let _ = driver_cmds::perform_update(&app, settings.notify);
+            }
             std::thread::sleep(Duration::from_secs(60));
         }
     });
@@ -305,6 +309,10 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
+    // An elevated or scheduled copy of the app does one driver task and exits.
+    if let Some(code) = driver_cmds::handle_elevated_args() {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app)
@@ -320,12 +328,22 @@ fn main() {
             latest: Mutex::new(load_latest()),
             running: AtomicBool::new(false),
         })
+        .manage(driver_cmds::DriverState {
+            scan: Mutex::new(driver_cmds::load_cached_scan()),
+            ..Default::default()
+        })
         .invoke_handler(tauri::generate_handler![
             get_state,
             run_check,
             load_demo,
             save_settings,
-            export_report
+            export_report,
+            driver_cmds::drivers_state,
+            driver_cmds::scan_drivers,
+            driver_cmds::update_drivers,
+            driver_cmds::setup_driver_helper,
+            driver_cmds::undo_driver,
+            driver_cmds::set_firmware_policy
         ])
         .setup(|app| {
             build_tray(app)?;

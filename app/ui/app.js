@@ -172,6 +172,7 @@ function renderAll() {
   renderHistory();
   renderSettings();
   renderStatus();
+  renderDrivers();
 }
 
 async function refresh() {
@@ -205,6 +206,9 @@ async function showDemo() {
 }
 
 function showView(name) {
+  if (name === "drivers" && drv.view && !drv.view.scan && !drv.busy) {
+    driverAction("Scanning devices and asking for updates…", () => invoke("scan_drivers", { lookup: true }));
+  }
   for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t.dataset.view === name);
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== `view-${name}`;
 }
@@ -233,6 +237,7 @@ $("settings").addEventListener("submit", async (e) => {
     launch_at_login: f.launch_at_login.checked,
     check_updates: f.check_updates.checked,
     details: f.details.checked,
+    auto_drivers: state.settings?.auto_drivers ?? true,
   };
   try {
     await invoke("save_settings", { settings });
@@ -249,6 +254,131 @@ listen("check-finished", () => { state.running = false; state.demo = false; refr
 setInterval(() => { if (state.view && !state.demo) renderOverview(); }, 60000);
 
 refresh();
+
+// ---- Drivers ----
+const drv = { view: null, busy: "" };
+const OUTCOME = { installed: "Installed", would_install: "Ready", skipped: "Skipped", failed: "Failed", rolled_back: "Undone automatically" };
+
+function item(left, right) {
+  return el("div", { class: "item" }, left, right);
+}
+
+function renderDrivers() {
+  const v = drv.view;
+  if (!v) return;
+  const scan = v.scan;
+  const c = scan?.computer || {};
+  $("drv-computer").textContent = [c.manufacturer, c.model].filter(Boolean).join(" ") || "Drivers";
+  $("drv-scanned").textContent = scan ? `Scanned ${timeAgo(scan.generated_utc)} · updates from ${scan.source}` : "Not scanned yet";
+  const devices = scan?.devices || [];
+  const attention = devices.filter((d) => d.status && d.status !== "ok");
+  const updates = scan?.updates;
+  $("drv-total").textContent = scan ? devices.length : "–";
+  $("drv-attention").textContent = scan ? attention.length : "–";
+  $("drv-updates").textContent = updates ? updates.length : "–";
+  $("drv-setup").hidden = v.helper !== "setup_needed";
+  const busy = drv.busy || (v.running ? "Installing driver updates…" : "");
+  $("drv-status").textContent = busy;
+  $("drv-scan").disabled = !!busy;
+  $("drv-update").disabled = !!busy || v.platform === "macOS";
+  $("drv-auto").checked = !!state.settings?.auto_drivers;
+  $("drv-firmware").checked = !!v.policy?.include_firmware;
+  $("drv-auto").disabled = v.platform !== "Windows";
+  $("drv-firmware").disabled = v.platform !== "Windows";
+
+  const ul = $("drv-update-list");
+  ul.replaceChildren();
+  if (!updates) ul.append(el("div", { class: "muted" }, scan?.updates_note || "Click Scan to look for driver updates."));
+  else if (updates.length === 0) ul.append(el("div", {}, "Everything is up to date."));
+  else for (const u of updates) {
+    ul.append(item(el("span", {}, u.title, u.provider ? el("span", { class: "muted" }, ` · ${u.provider}`) : null),
+      el("span", { class: `tag ${u.kind}` }, u.kind === "firmware" ? "BIOS / firmware" : (u.device_class || "Driver"))));
+  }
+
+  const al = $("drv-attention-list");
+  al.replaceChildren();
+  if (!scan) al.append(el("div", { class: "muted" }, "Click Scan to check every device."));
+  else if (attention.length === 0) al.append(el("div", {}, "Every device has a working driver."));
+  else for (const d of attention) al.append(item(el("span", {}, d.name), el("span", { class: "tag failed" }, d.problem || d.status)));
+
+  const all = $("drv-all");
+  all.replaceChildren();
+  $("drv-all-summary").textContent = `All devices (${devices.length})`;
+  for (const d of devices) {
+    all.append(el("tr", {}, el("td", {}, d.name), el("td", {}, d.class || ""), el("td", {}, d.driver_version || "—"),
+      el("td", {}, d.driver_date_utc ? new Date(d.driver_date_utc).toLocaleDateString() : ""), el("td", {}, d.driver_provider || "")));
+  }
+
+  const res = $("drv-result");
+  res.replaceChildren();
+  const r = v.last_run;
+  if (r) {
+    const card = el("div", { class: "card" }, el("h3", {}, `Last update ${timeAgo(r.finished_utc)}: ${summaryOf(r)}`));
+    for (const i of r.items.filter((i) => i.outcome !== "skipped" || i.update.kind === "firmware")) {
+      card.append(item(el("span", {}, i.update.title, i.detail ? el("div", { class: "muted small" }, i.detail) : null),
+        el("span", { class: `tag ${i.outcome}` }, OUTCOME[i.outcome] || i.outcome)));
+    }
+    res.append(card);
+  }
+
+  const h = $("drv-history");
+  h.replaceChildren();
+  const installed = [...v.history].reverse();
+  if (installed.length === 0) h.append(el("div", { class: "muted" }, "Nothing yet."));
+  for (const e of installed.slice(0, 30)) {
+    const undo = e.new_inf && !e.undone && v.platform === "Windows"
+      ? Object.assign(el("button", { "data-undo": e.new_inf }, "Undo"), {})
+      : el("span", { class: "tag" }, e.undone ? "Undone" : new Date(e.installed_utc).toLocaleDateString());
+    h.append(item(el("span", {}, e.title, el("div", { class: "muted small" }, `Installed ${new Date(e.installed_utc).toLocaleString()}${e.previous_version ? ` · replaced ${e.previous_version}` : ""}`)), undo));
+  }
+}
+
+function summaryOf(r) {
+  if (r.error) return `didn't run: ${r.error}`;
+  const n = (o) => r.items.filter((i) => i.outcome === o).length;
+  const parts = [];
+  if (n("installed")) parts.push(`${n("installed")} installed`);
+  if (n("rolled_back")) parts.push(`${n("rolled_back")} undone automatically`);
+  if (n("failed")) parts.push(`${n("failed")} failed`);
+  return parts.length ? parts.join(", ") + (r.reboot_required ? ". Restart when convenient." : ".") : "nothing to install.";
+}
+
+async function refreshDrivers() {
+  try {
+    drv.view = await invoke("drivers_state");
+    renderDrivers();
+  } catch (e) { /* the browser preview has no driver commands */ }
+}
+
+async function driverAction(label, fn) {
+  drv.busy = label;
+  renderDrivers();
+  try { await fn(); } catch (e) {
+    drv.busy = "";
+    await refreshDrivers();
+    $("drv-status").textContent = String(e) === "setup_needed" ? "Finish the one-time setup above first." : String(e);
+    return;
+  }
+  drv.busy = "";
+  await refreshDrivers();
+}
+
+$("drv-scan").addEventListener("click", () => driverAction("Scanning devices and asking for updates…", () => invoke("scan_drivers", { lookup: true })));
+$("drv-update").addEventListener("click", () => driverAction("Installing driver updates. This can take a while; you can keep working.", () => invoke("update_drivers")));
+$("drv-setup-btn").addEventListener("click", () => driverAction("Waiting for permission…", () => invoke("setup_driver_helper")));
+$("drv-firmware").addEventListener("change", (e) => driverAction("Waiting for permission…", () => invoke("set_firmware_policy", { enabled: e.target.checked })));
+$("drv-auto").addEventListener("change", async (e) => {
+  const settings = { ...state.settings, auto_drivers: e.target.checked };
+  await invoke("save_settings", { settings });
+  state.settings = settings;
+});
+$("drv-history").addEventListener("click", (e) => {
+  const inf = e.target.closest("[data-undo]")?.dataset.undo;
+  if (inf) driverAction("Putting the previous driver back…", () => invoke("undo_driver", { inf }));
+});
+listen("drivers-started", () => refreshDrivers());
+listen("drivers-finished", () => refreshDrivers());
+refreshDrivers();
 
 // Lets the page open in a plain browser for design work, with example data.
 async function mockInvoke(cmd) {
