@@ -1,3 +1,9 @@
+# Rust
+/target/
+# Tauri
+/app/src-tauri/gen/
+/app/node_modules/
+# Reports and local tools (legacy PowerShell)
 .local/
 .tools/
 TestResults/
