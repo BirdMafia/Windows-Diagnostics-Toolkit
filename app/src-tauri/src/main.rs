@@ -344,6 +344,7 @@ fn main() {
             driver_cmds::setup_driver_helper,
             driver_cmds::undo_driver,
             driver_cmds::set_firmware_policy,
+            driver_cmds::set_graphics_policy,
             driver_cmds::open_maker_tool_page
         ])
         .setup(|app| {

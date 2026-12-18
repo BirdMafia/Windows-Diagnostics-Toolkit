@@ -454,6 +454,7 @@ pub fn parse_hpia_report(json: &str) -> Vec<AvailableUpdate> {
 /// A device whose driver changed during a maker-tool run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DriverChange {
+    pub instance_id: String,
     pub device: String,
     pub class: Option<String>,
     pub previous_inf: Option<String>,
@@ -486,6 +487,7 @@ pub fn diff_devices(before: &[Device], after: &[Device]) -> Vec<DriverChange> {
         let now = a.error_code.unwrap_or(0);
         let broke_with = (was_ok && ![0, 14, 21, 22, 45].contains(&now)).then_some(now);
         changes.push(DriverChange {
+            instance_id: a.instance_id.clone(),
             device: a.name.clone(),
             class: a.class.clone(),
             previous_inf: b.inf_name.clone(),
@@ -503,6 +505,21 @@ pub fn diff_devices(before: &[Device], after: &[Device]) -> Vec<DriverChange> {
 pub struct OemState {
     /// No maker-tool runs before this time, after one of its updates broke a device.
     pub paused_until_utc: Option<String>,
+    /// No direct graphics driver installs before this time, after one broke the card.
+    #[serde(default)]
+    pub graphics_paused_until_utc: Option<String>,
+}
+
+fn still_future(until: Option<&str>, now: DateTime<Utc>) -> Option<String> {
+    let until = until?;
+    let t = DateTime::parse_from_rfc3339(until)
+        .ok()?
+        .with_timezone(&Utc);
+    (t > now).then(|| until.to_string())
+}
+
+fn days_from(now: DateTime<Utc>, days: i64) -> String {
+    (now + ChronoDuration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 fn state_file() -> PathBuf {
@@ -524,17 +541,19 @@ impl OemState {
 
     /// The pause end, if it is still in the future.
     pub fn paused_until(&self, now: DateTime<Utc>) -> Option<String> {
-        let until = self.paused_until_utc.as_deref()?;
-        let t = DateTime::parse_from_rfc3339(until)
-            .ok()?
-            .with_timezone(&Utc);
-        (t > now).then(|| until.to_string())
+        still_future(self.paused_until_utc.as_deref(), now)
     }
 
     pub fn pause_for_days(&mut self, now: DateTime<Utc>, days: i64) {
-        self.paused_until_utc = Some(
-            (now + ChronoDuration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        );
+        self.paused_until_utc = Some(days_from(now, days));
+    }
+
+    pub fn graphics_paused_until(&self, now: DateTime<Utc>) -> Option<String> {
+        still_future(self.graphics_paused_until_utc.as_deref(), now)
+    }
+
+    pub fn pause_graphics_for_days(&mut self, now: DateTime<Utc>, days: i64) {
+        self.graphics_paused_until_utc = Some(days_from(now, days));
     }
 }
 
@@ -749,5 +768,8 @@ mod tests {
         assert!(s
             .paused_until(now + ChronoDuration::days(PAUSE_DAYS + 1))
             .is_none());
+        assert!(s.graphics_paused_until(now).is_none());
+        s.pause_graphics_for_days(now, PAUSE_DAYS);
+        assert!(s.graphics_paused_until(now).is_some());
     }
 }

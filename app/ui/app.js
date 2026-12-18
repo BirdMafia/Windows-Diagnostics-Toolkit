@@ -292,6 +292,8 @@ function renderDrivers() {
   $("drv-update").disabled = !!busy || v.platform === "macOS";
   $("drv-auto").checked = !!state.settings?.auto_drivers;
   $("drv-firmware").checked = !!v.policy?.include_firmware;
+  $("drv-graphics").checked = v.policy?.newest_graphics !== false;
+  $("drv-graphics").disabled = v.platform !== "Windows";
   $("drv-auto").disabled = v.platform !== "Windows";
   $("drv-firmware").disabled = v.platform !== "Windows";
 
@@ -380,6 +382,7 @@ $("drv-maker-btn").addEventListener("click", () => {
   if (m) invoke("open_maker_tool_page", { maker: m }).catch(() => {});
 });
 $("drv-setup-btn").addEventListener("click", () => driverAction("Waiting for permission…", () => invoke("setup_driver_helper")));
+$("drv-graphics").addEventListener("change", (e) => driverAction("Waiting for permission…", () => invoke("set_graphics_policy", { enabled: e.target.checked })));
 $("drv-firmware").addEventListener("change", (e) => driverAction("Waiting for permission…", () => invoke("set_firmware_policy", { enabled: e.target.checked })));
 $("drv-auto").addEventListener("change", async (e) => {
   const settings = { ...state.settings, auto_drivers: e.target.checked };

@@ -162,6 +162,11 @@ pub fn scan(lookup_updates: bool) -> Result<DriverScan, ErrorCode> {
     let out = powershell(INVENTORY_SCRIPT, INVENTORY_TIMEOUT)?;
     let (computer, devices) = p::windows_inventory(&out).ok_or(ErrorCode::ParseError)?;
     let maker_computer = computer.clone();
+    let graphics = if lookup_updates && Policy::load().newest_graphics {
+        super::gpu_windows::find_updates(&devices).0
+    } else {
+        Vec::new()
+    };
     let (updates, updates_note) = if lookup_updates {
         match powershell(SEARCH_SCRIPT, SEARCH_TIMEOUT).map(|o| p::windows_driver_search(&o)) {
             Ok(Some(Ok(u))) => (Some(u), None),
@@ -181,6 +186,14 @@ pub fn scan(lookup_updates: bool) -> Result<DriverScan, ErrorCode> {
     } else {
         (None, Some("Update lookup skipped.".into()))
     };
+    let updates = match updates {
+        Some(mut u) => {
+            u.extend(graphics.iter().map(|g| g.as_update()));
+            Some(u)
+        }
+        None if !graphics.is_empty() => Some(graphics.iter().map(|g| g.as_update()).collect()),
+        None => None,
+    };
     Ok(DriverScan {
         generated_utc: report::now_utc(),
         platform: Platform::Windows,
@@ -196,7 +209,7 @@ pub fn scan(lookup_updates: bool) -> Result<DriverScan, ErrorCode> {
     })
 }
 
-fn ps_literal(path: &str) -> String {
+pub(super) fn ps_literal(path: &str) -> String {
     path.replace('\'', "''")
 }
 
@@ -220,6 +233,7 @@ pub fn apply(opts: &ApplyOptions) -> Result<ApplyResult, String> {
     prune_backups(&backup, 10);
     if result.error.is_none() {
         apply_maker_tool(opts, &mut result);
+        super::gpu_windows::apply(opts, &mut result);
     }
     Ok(result)
 }
@@ -240,20 +254,33 @@ try {
 const LIST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAKER_INSTALL_TIMEOUT: Duration = Duration::from_secs(90 * 60);
 
-fn inventory() -> Option<(Computer, Vec<Device>)> {
+pub(super) fn inventory() -> Option<(Computer, Vec<Device>)> {
     p::windows_inventory(&powershell(INVENTORY_SCRIPT, INVENTORY_TIMEOUT).ok()?)
+}
+
+/// Authenticode status ("Valid" when Windows trusts it) and signer subject.
+pub(super) fn signature_subject(exe: &std::path::Path) -> Option<(String, String)> {
+    let script = SIGNATURE_SCRIPT.replace("__PATH__", &ps_literal(&exe.to_string_lossy()));
+    let out = powershell(&script, Duration::from_secs(60)).ok()?;
+    let (status, subject) = out.trim().split_once('|')?;
+    Some((status.to_string(), subject.to_string()))
 }
 
 /// True when the tool is signed by its maker and Windows trusts the signature.
 fn signed_by_maker(maker: oem::Maker, exe: &std::path::Path) -> bool {
-    let script = SIGNATURE_SCRIPT.replace("__PATH__", &ps_literal(&exe.to_string_lossy()));
-    powershell(&script, Duration::from_secs(60))
-        .ok()
-        .and_then(|o| {
-            let (status, subject) = o.trim().split_once('|')?;
-            Some(status == "Valid" && oem::signer_matches(maker, subject))
-        })
-        .unwrap_or(false)
+    signature_subject(exe)
+        .is_some_and(|(status, subject)| status == "Valid" && oem::signer_matches(maker, &subject))
+}
+
+pub(super) fn create_restore_point() -> RestorePoint {
+    match powershell(RESTORE_POINT_SCRIPT, Duration::from_secs(300))
+        .unwrap_or_default()
+        .trim()
+    {
+        "created" => RestorePoint::Created,
+        "recent_exists" => RestorePoint::RecentExists,
+        _ => RestorePoint::Unavailable,
+    }
 }
 
 /// Newest file with the given extension in `dir` or its subfolders.
@@ -428,14 +455,7 @@ fn apply_maker_tool(opts: &ApplyOptions, result: &mut ApplyResult) {
         result.restore_point,
         RestorePoint::NotNeeded | RestorePoint::Unavailable
     ) {
-        result.restore_point = match powershell(RESTORE_POINT_SCRIPT, Duration::from_secs(300))
-            .unwrap_or_default()
-            .trim()
-        {
-            "created" => RestorePoint::Created,
-            "recent_exists" => RestorePoint::RecentExists,
-            _ => RestorePoint::Unavailable,
-        };
+        result.restore_point = create_restore_point();
     }
 
     let line = oem::command_line(tool, Action::Install, opts.include_firmware, &work);
@@ -559,7 +579,7 @@ fn prune_backups(root: &std::path::Path, keep: usize) {
     }
 }
 
-pub fn remove_driver_package(inf: &str) -> Result<(), String> {
+pub(super) fn remove_driver_package(inf: &str) -> Result<(), String> {
     let out = cmd::run(
         "pnputil.exe",
         &["/delete-driver", inf, "/uninstall", "/force"],
