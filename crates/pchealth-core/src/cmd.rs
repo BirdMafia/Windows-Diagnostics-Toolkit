@@ -37,8 +37,26 @@ fn run_without_env(
     for name in remove_env {
         command.env_remove(name);
     }
+    command.args(args);
+    finish(command, timeout)
+}
+
+/// Runs `program` with a command line passed exactly as given, for Windows
+/// tools that parse their own quoting (for example `/Folder:"C:\a b"`).
+#[cfg(windows)]
+pub fn run_raw(
+    program: &std::path::Path,
+    raw_args: &str,
+    timeout: Duration,
+) -> Result<Output, ErrorCode> {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new(program);
+    command.raw_arg(raw_args);
+    finish(command, timeout)
+}
+
+fn finish(mut command: Command, timeout: Duration) -> Result<Output, ErrorCode> {
     command
-        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

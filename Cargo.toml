@@ -4,7 +4,7 @@ members = ["crates/pchealth-core", "crates/pchealth-cli", "app/src-tauri"]
 default-members = ["crates/pchealth-core", "crates/pchealth-cli", "app/src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/BirdMafia/Windows-Diagnostics-Toolkit"

@@ -340,6 +340,18 @@ fn drivers_cmd(cmd: DriversCmd) -> ExitCode {
                         .unwrap_or("No update information.")
                 ),
             }
+            if let Some(t) = &scan.maker_tool {
+                if let Some(until) = &t.paused_until_utc {
+                    println!("{} updates are paused until {until}.", t.tool);
+                } else if t.installed {
+                    println!("{} is installed; the updater also uses it.", t.tool);
+                } else if let Some(url) = &t.get_url {
+                    println!(
+                        "Install {} for BIOS and driver updates from the PC maker: {url}",
+                        t.tool
+                    );
+                }
+            }
             ExitCode::SUCCESS
         }
         DriversCmd::Apply {
@@ -371,6 +383,9 @@ fn drivers_cmd(cmd: DriversCmd) -> ExitCode {
                         Some(d) => println!("[{label}] {} ({d})", i.update.title),
                         None => println!("[{label}] {}", i.update.title),
                     }
+                }
+                for n in &r.notes {
+                    println!("note: {n}");
                 }
                 println!("{}", r.summary());
             }

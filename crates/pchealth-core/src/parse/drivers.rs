@@ -134,6 +134,7 @@ pub fn windows_apply(json: &str, dry_run: bool) -> Option<ApplyResult> {
             .unwrap_or(false),
         items,
         error: s(&v, "error"),
+        notes: Vec::new(),
     })
 }
 

@@ -33,6 +33,7 @@ Everything runs locally and read-only. Nothing is uploaded and nothing on the co
 The **Drivers** tab scans every device and its driver, flags devices with no driver, a problem, or a generic fallback driver (for example a graphics card running on "Microsoft Basic Display Adapter"), and lists available driver updates. With **Keep my drivers up to date automatically** on, PC Health installs them in the background once a day and sends a short notification.
 
 - **Trusted sources only.** Drivers come from Windows Update, which matches them to your exact hardware and only offers Microsoft-signed drivers. On Linux, firmware comes through fwupd and the Linux Vendor Firmware Service. PC Health never downloads drivers from third-party sites.
+- **The PC maker's own tool.** On Dell, Lenovo and HP computers, PC Health also runs the maker's official updater after Windows Update, for the BIOS, chipset and laptop drivers that Windows Update often lags on: Dell Command | Update, Lenovo Thin Installer (or Lenovo System Update) and HP Image Assistant. If the tool isn't installed, the Drivers tab links to the maker's download page. PC Health only runs a tool from Program Files that is digitally signed by its maker, never forces a restart, and checks every device afterwards. If one of the maker's drivers breaks a device, PC Health removes it and pauses that maker's updates for 30 days.
 - **Safety net.** Before installing, PC Health creates a restore point and backs up the driver being replaced. Afterwards it checks each device. If one stopped working, it removes the new driver so Windows goes back to the old one, and hides that update. Every install can also be undone from the app.
 - **BIOS and firmware** are off by default, because a failed firmware update can stop a device. When turned on, they install only while the PC is plugged in. Automatic runs wait when the battery is below 30%.
 - **One permission prompt.** The installer sets up a small helper, a scheduled task that runs as SYSTEM, so updates install without asking each time. The task runs a copy of PC Health in Program Files that only administrators can change, takes no input from users, and reads its settings from a folder only administrators can write. Signed-in users can start it, but all it can do is install driver updates from Windows Update.
@@ -54,7 +55,7 @@ A check that could not run is shown as **unknown, not healthy**. If the event lo
 
 ## Install
 
-Download the installer for your system from [Releases](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/releases): `.msi` or `.exe` for Windows, `.dmg` for macOS, `.AppImage` or `.deb` for Linux. Early builds are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will ask you to confirm before opening them.
+Download the installer for your system from [Releases](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/releases): `.exe` for Windows, `.dmg` for macOS, `.AppImage` or `.deb` for Linux. Early builds are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will ask you to confirm before opening them.
 
 Closing the window keeps PC Health running in the tray. From the tray menu you can open it, run a check, or quit.
 
@@ -124,7 +125,7 @@ cd app && npm install && npm run dev
 
 ## Roadmap
 
-- **More driver sources:** Dell Command Update, Lenovo System Update and HP Image Assistant for BIOS and chipset drivers, then the newest graphics drivers straight from NVIDIA, AMD and Intel, with signature checks.
+- **Graphics drivers:** the newest drivers straight from NVIDIA, AMD and Intel, with signature checks.
 - **App updates and safe cleanups:** update installed apps through winget, Homebrew or the Linux package manager, clear junk files, and manage startup apps, each with undo.
 - **Backup check:** warn when Time Machine or File History stops running.
 - **Family and small-office view:** see every PC you look after in one place and get alerts on your phone.
