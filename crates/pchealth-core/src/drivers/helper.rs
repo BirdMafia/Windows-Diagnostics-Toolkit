@@ -110,9 +110,9 @@ foreach ($entry in @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullContro
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $entry[1], 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
 }}
 $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'))
-Set-Acl -LiteralPath '{dir}' -AclObject $acl
+[System.IO.Directory]::SetAccessControl('{dir}', $acl)
 # Anything already inside (for example, created before setup) now inherits the locked folder's rules.
-if (Get-ChildItem -LiteralPath '{dir}' -Force) {{
+if (@([System.IO.Directory]::EnumerateFileSystemEntries('{dir}')).Count -gt 0) {{
   & icacls.exe '{dir}\*' /setowner '*S-1-5-32-544' /T /C | Out-Null
   & icacls.exe '{dir}\*' /reset /T /C | Out-Null
 }}

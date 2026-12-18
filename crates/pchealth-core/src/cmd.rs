@@ -23,7 +23,20 @@ impl Output {
 
 /// Runs `program` and captures its output. Never goes through a shell.
 pub fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Output, ErrorCode> {
+    run_without_env(program, args, timeout, &[])
+}
+
+/// Like [`run`], but the child does not inherit the named environment variables.
+fn run_without_env(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+    remove_env: &[&str],
+) -> Result<Output, ErrorCode> {
     let mut command = Command::new(program);
+    for name in remove_env {
+        command.env_remove(name);
+    }
     command
         .args(args)
         .stdin(Stdio::null())
@@ -113,7 +126,10 @@ pub fn powershell_with_errors(
     );
     let utf16: Vec<u8> = full.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
-    let out = run(
+    // PSModulePath is dropped so Windows PowerShell builds its own. When PC Health
+    // is started from PowerShell 7, the inherited value points at modules that
+    // Windows PowerShell 5.1 cannot load (for example, Set-Acl fails).
+    let out = run_without_env(
         "powershell.exe",
         &[
             "-NoProfile",
@@ -124,6 +140,7 @@ pub fn powershell_with_errors(
             &encoded,
         ],
         timeout,
+        &["PSModulePath"],
     )
     .map_err(|code| (code, String::new()))?;
     if !out.success() {
