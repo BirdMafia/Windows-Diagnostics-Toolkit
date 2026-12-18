@@ -161,6 +161,7 @@ if ($b.Count -eq 0) { 'ac' } elseif ($b[0].BatteryStatus -eq 2 -or $b[0].Battery
 pub fn scan(lookup_updates: bool) -> Result<DriverScan, ErrorCode> {
     let out = powershell(INVENTORY_SCRIPT, INVENTORY_TIMEOUT)?;
     let (computer, devices) = p::windows_inventory(&out).ok_or(ErrorCode::ParseError)?;
+    let maker_computer = computer.clone();
     let (updates, updates_note) = if lookup_updates {
         match powershell(SEARCH_SCRIPT, SEARCH_TIMEOUT).map(|o| p::windows_driver_search(&o)) {
             Ok(Some(Ok(u))) => (Some(u), None),
@@ -188,6 +189,10 @@ pub fn scan(lookup_updates: bool) -> Result<DriverScan, ErrorCode> {
         devices,
         updates,
         updates_note,
+        maker_tool: oem::tool_info(
+            maker_computer.manufacturer.as_deref(),
+            &oem::ProgramDirs::from_env(),
+        ),
     })
 }
 
@@ -210,10 +215,321 @@ pub fn apply(opts: &ApplyOptions) -> Result<ApplyResult, String> {
         .replace("__BACKUP__", &ps_literal(&backup.to_string_lossy()));
     let out = powershell(&script, APPLY_TIMEOUT)
         .map_err(|e| format!("the installer stopped: {}", e.describe()))?;
-    let result =
+    let mut result =
         p::windows_apply(&out, opts.dry_run).ok_or("the installer gave an unexpected answer")?;
     prune_backups(&backup, 10);
+    if result.error.is_none() {
+        apply_maker_tool(opts, &mut result);
+    }
     Ok(result)
+}
+
+const SIGNATURE_SCRIPT: &str = r#"
+$s = Get-AuthenticodeSignature -LiteralPath '__PATH__'
+[string]$s.Status + '|' + $(if ($s.SignerCertificate) { [string]$s.SignerCertificate.Subject } else { '' })
+"#;
+
+const RESTORE_POINT_SCRIPT: &str = r#"
+try {
+  $warn = $null
+  Checkpoint-Computer -Description 'PC Health driver updates' -RestorePointType MODIFY_SETTINGS -WarningVariable warn -WarningAction SilentlyContinue
+  if ($warn) { 'recent_exists' } else { 'created' }
+} catch { 'unavailable' }
+"#;
+
+const LIST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const MAKER_INSTALL_TIMEOUT: Duration = Duration::from_secs(90 * 60);
+
+fn inventory() -> Option<(Computer, Vec<Device>)> {
+    p::windows_inventory(&powershell(INVENTORY_SCRIPT, INVENTORY_TIMEOUT).ok()?)
+}
+
+/// True when the tool is signed by its maker and Windows trusts the signature.
+fn signed_by_maker(maker: oem::Maker, exe: &std::path::Path) -> bool {
+    let script = SIGNATURE_SCRIPT.replace("__PATH__", &ps_literal(&exe.to_string_lossy()));
+    powershell(&script, Duration::from_secs(60))
+        .ok()
+        .and_then(|o| {
+            let (status, subject) = o.trim().split_once('|')?;
+            Some(status == "Valid" && oem::signer_matches(maker, subject))
+        })
+        .unwrap_or(false)
+}
+
+/// Newest file with the given extension in `dir` or its subfolders.
+fn newest_file(dir: &std::path::Path, ext: &str) -> Option<std::path::PathBuf> {
+    let mut best: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).ok()?.flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+            {
+                let t = e.metadata().and_then(|m| m.modified()).ok()?;
+                if best.as_ref().is_none_or(|(bt, _)| t > *bt) {
+                    best = Some((t, path));
+                }
+            }
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+fn tool_item(
+    tool: oem::ToolKind,
+    title: String,
+    outcome: Outcome,
+    detail: Option<String>,
+) -> ApplyItem {
+    ApplyItem {
+        update: AvailableUpdate {
+            id: tool.name().into(),
+            title,
+            kind: UpdateKind::Driver,
+            device_class: None,
+            provider: Some(tool.maker().name().into()),
+            hardware_id: None,
+            version: None,
+        },
+        outcome,
+        detail,
+        previous_inf: None,
+        previous_version: None,
+        new_inf: None,
+    }
+}
+
+/// Runs the PC maker's own update tool after Windows Update, when there is one.
+fn apply_maker_tool(opts: &ApplyOptions, result: &mut ApplyResult) {
+    use oem::{Action, ToolExit};
+    let Some((computer, before)) = inventory() else {
+        return;
+    };
+    let Some(maker) = computer
+        .manufacturer
+        .as_deref()
+        .and_then(oem::Maker::from_manufacturer)
+    else {
+        return;
+    };
+    let mut state = oem::OemState::load();
+    if let Some(until) = state.paused_until(chrono::Utc::now()) {
+        result.notes.push(format!(
+            "{} updates are paused until {} because one caused a problem.",
+            maker.name(),
+            &until[..10.min(until.len())]
+        ));
+        return;
+    }
+    let Some((tool, exe)) = oem::find_tool(maker, &oem::ProgramDirs::from_env()) else {
+        result.notes.push(format!(
+            "Install {} ({}) so PC Health can also keep {}'s BIOS and drivers up to date.",
+            maker.tool_name(),
+            maker.tool_url(),
+            maker.name()
+        ));
+        return;
+    };
+    if !signed_by_maker(maker, &exe) {
+        result.notes.push(format!(
+            "Skipped {}: it isn't signed by {}, so PC Health won't run it.",
+            tool.name(),
+            maker.name()
+        ));
+        return;
+    }
+    // A fresh work folder inside the locked updater folder. Only
+    // administrators can create it, which also tells us we are elevated.
+    let work = paths::shared_dir().join("updater").join("oem");
+    let _ = std::fs::remove_dir_all(&work);
+    if std::fs::create_dir_all(&work).is_err() {
+        result.notes.push(format!(
+            "Checking {}'s updates needs administrator rights; the background updater does it.",
+            maker.name()
+        ));
+        return;
+    }
+
+    // What the tool would install, where it can tell us.
+    let mut list_exit = None;
+    let listed: Vec<AvailableUpdate> = if tool.can_list() {
+        let line = oem::command_line(tool, Action::List, opts.include_firmware, &work);
+        match cmd::run_raw(&exe, &line, LIST_TIMEOUT)
+            .ok()
+            .and_then(|o| o.code)
+        {
+            Some(code) => {
+                let exit = oem::interpret_exit(tool, code);
+                if let ToolExit::Failed(msg) = &exit {
+                    result.notes.push(format!("{}: {msg}.", tool.name()));
+                }
+                list_exit = Some(exit);
+            }
+            None => result
+                .notes
+                .push(format!("{} didn't finish checking.", tool.name())),
+        }
+        let report = if tool == oem::ToolKind::DellCommandUpdate {
+            newest_file(&work, "xml")
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .map(|x| oem::parse_dell_report(&x))
+        } else {
+            newest_file(&work, "json")
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .map(|x| oem::parse_hpia_report(&x))
+        };
+        report
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|u| opts.include_firmware || u.kind == UpdateKind::Driver)
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    if opts.dry_run {
+        if tool.can_list() {
+            for u in listed {
+                result.items.push(ApplyItem {
+                    update: u,
+                    outcome: Outcome::WouldInstall,
+                    detail: Some(format!("from {}", tool.name())),
+                    previous_inf: None,
+                    previous_version: None,
+                    new_inf: None,
+                });
+            }
+        } else {
+            result.notes.push(format!(
+                "{} checks for updates while it installs them, so it only runs during a real update.",
+                tool.name()
+            ));
+        }
+        result.source = format!("{} + {}", result.source, tool.name());
+        let _ = std::fs::remove_dir_all(&work);
+        return;
+    }
+    // Nothing to install, or the tool can't work on this PC. A report we
+    // couldn't read doesn't stop the install: the exit code decides.
+    if matches!(
+        list_exit,
+        Some(ToolExit::NothingToDo) | Some(ToolExit::Failed(_))
+    ) {
+        result.source = format!("{} + {}", result.source, tool.name());
+        let _ = std::fs::remove_dir_all(&work);
+        return;
+    }
+
+    if matches!(
+        result.restore_point,
+        RestorePoint::NotNeeded | RestorePoint::Unavailable
+    ) {
+        result.restore_point = match powershell(RESTORE_POINT_SCRIPT, Duration::from_secs(300))
+            .unwrap_or_default()
+            .trim()
+        {
+            "created" => RestorePoint::Created,
+            "recent_exists" => RestorePoint::RecentExists,
+            _ => RestorePoint::Unavailable,
+        };
+    }
+
+    let line = oem::command_line(tool, Action::Install, opts.include_firmware, &work);
+    let exit = match cmd::run_raw(&exe, &line, MAKER_INSTALL_TIMEOUT) {
+        Ok(o) => o
+            .code
+            .map(|c| oem::interpret_exit(tool, c))
+            .unwrap_or(ToolExit::Failed(format!("{} was stopped", tool.name()))),
+        Err(e) => ToolExit::Failed(format!("{} didn't run: {}", tool.name(), e.describe())),
+    };
+    result.source = format!("{} + {}", result.source, tool.name());
+    std::thread::sleep(Duration::from_secs(5));
+    let after = inventory().map(|(_, d)| d).unwrap_or_default();
+    let changes = oem::diff_devices(&before, &after);
+
+    let mut rolled_back = false;
+    for c in &changes {
+        let mut item = ApplyItem {
+            update: AvailableUpdate {
+                id: format!("{}:{}", tool.name(), c.device),
+                title: match &c.new_version {
+                    Some(v) => format!("{} {v}", c.device),
+                    None => c.device.clone(),
+                },
+                kind: UpdateKind::Driver,
+                device_class: c.class.clone(),
+                provider: Some(maker.name().into()),
+                hardware_id: None,
+                version: c.new_version.clone(),
+            },
+            outcome: Outcome::Installed,
+            detail: Some(format!("from {}", tool.name())),
+            previous_inf: c.previous_inf.clone(),
+            previous_version: c.previous_version.clone(),
+            new_inf: c.new_inf.clone(),
+        };
+        if let (Some(code), Some(inf)) = (c.broke_with, c.new_inf.as_deref()) {
+            if remove_driver_package(inf).is_ok() {
+                item.outcome = Outcome::RolledBack;
+                item.detail = Some(format!(
+                    "the device stopped working (code {code}), so the previous driver was restored"
+                ));
+                rolled_back = true;
+            }
+        }
+        result.items.push(item);
+    }
+    // BIOS and firmware don't show up as device driver changes.
+    let firmware: Vec<_> = listed
+        .into_iter()
+        .filter(|u| u.kind == UpdateKind::Firmware)
+        .collect();
+    match exit {
+        ToolExit::Done { reboot } => {
+            result.reboot_required |= reboot;
+            for u in firmware {
+                result.reboot_required = true;
+                result.items.push(ApplyItem {
+                    update: u,
+                    outcome: Outcome::Installed,
+                    detail: Some(format!(
+                        "from {}; finishes on the next restart",
+                        tool.name()
+                    )),
+                    previous_inf: None,
+                    previous_version: None,
+                    new_inf: None,
+                });
+            }
+        }
+        ToolExit::NothingToDo => {}
+        ToolExit::Partial(msg) => {
+            result.reboot_required = true;
+            result.notes.push(format!("{}: {msg}.", tool.name()));
+        }
+        ToolExit::Failed(msg) => {
+            result.items.push(tool_item(
+                tool,
+                format!("{} updates", maker.name()),
+                Outcome::Failed,
+                Some(msg),
+            ));
+        }
+    }
+    if rolled_back {
+        state.pause_for_days(chrono::Utc::now(), oem::PAUSE_DAYS);
+        let _ = state.save();
+        result.notes.push(format!(
+            "Paused {} updates for {} days because one caused a problem.",
+            maker.name(),
+            oem::PAUSE_DAYS
+        ));
+    }
+    let _ = std::fs::remove_dir_all(&work);
 }
 
 /// Battery charge when on battery power, or `None` when plugged in or unknown.

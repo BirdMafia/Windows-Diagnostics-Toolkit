@@ -15,6 +15,7 @@ use crate::{paths, report};
 pub mod helper;
 #[cfg(target_os = "linux")]
 mod linux;
+pub mod oem;
 #[cfg(windows)]
 mod windows;
 
@@ -91,6 +92,9 @@ pub struct DriverScan {
     pub updates: Option<Vec<AvailableUpdate>>,
     /// Why there is no update list, when there isn't one.
     pub updates_note: Option<String>,
+    /// The PC maker's own update tool (Dell, Lenovo, HP), when the maker has one.
+    #[serde(default)]
+    pub maker_tool: Option<oem::MakerToolInfo>,
 }
 
 impl DriverScan {
@@ -174,6 +178,9 @@ pub struct ApplyResult {
     pub items: Vec<ApplyItem>,
     /// Set when the run as a whole failed.
     pub error: Option<String>,
+    /// Things worth telling the user that aren't single updates.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 impl ApplyResult {
@@ -236,6 +243,7 @@ pub fn scan(lookup_updates: bool) -> Result<DriverScan, ErrorCode> {
             devices: Vec::new(),
             updates: None,
             updates_note: Some("Apple delivers Mac drivers inside macOS updates. Keep automatic macOS updates turned on.".into()),
+            maker_tool: None,
         })
     }
 }
@@ -262,6 +270,7 @@ pub fn apply(opts: &ApplyOptions) -> ApplyResult {
         reboot_required: false,
         items: Vec::new(),
         error: Some(e),
+        notes: Vec::new(),
     });
     r.started_utc = started;
     r.finished_utc = report::now_utc();
@@ -350,6 +359,7 @@ pub fn run_unattended() -> ApplyResult {
             error: Some(format!(
                 "battery is at {level}%, so updates will wait for the charger"
             )),
+            notes: Vec::new(),
         };
         let _ = record(&r);
         return r;
@@ -534,6 +544,7 @@ mod tests {
                 item(Outcome::RolledBack),
             ],
             error: None,
+            notes: Vec::new(),
         };
         assert_eq!(
             r.summary(),

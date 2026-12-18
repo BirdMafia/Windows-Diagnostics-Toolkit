@@ -2568,7 +2568,7 @@ dependencies = [
 
 [[package]]
 name = "pchealth-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pchealth-core",
@@ -2584,7 +2584,7 @@ dependencies = [
 
 [[package]]
 name = "pchealth-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "pchealth-core",
@@ -2593,7 +2593,7 @@ dependencies = [
 
 [[package]]
 name = "pchealth-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

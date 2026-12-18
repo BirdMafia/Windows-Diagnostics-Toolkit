@@ -22,6 +22,7 @@ pub fn scan(lookup_updates: bool) -> Result<DriverScan, ErrorCode> {
         devices,
         updates,
         updates_note: note.map(str::to_string),
+        maker_tool: None,
     };
     if !has_fwupd() {
         return Ok(base(
@@ -128,5 +129,6 @@ pub fn apply(opts: &ApplyOptions) -> Result<ApplyResult, String> {
         reboot_required,
         items,
         error: None,
+        notes: Vec::new(),
     })
 }

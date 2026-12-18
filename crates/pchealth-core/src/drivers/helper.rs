@@ -121,7 +121,7 @@ $root = $svc.GetFolder('\')
 try {{ $folder = $root.GetFolder('PC Health') }} catch {{ $folder = $root.CreateFolder('PC Health') }}
 $def = $svc.NewTask(0)
 $def.RegistrationInfo.Description = 'Installs driver updates from Windows Update for PC Health. Started by the PC Health app.'
-$def.Settings.ExecutionTimeLimit = 'PT2H'
+$def.Settings.ExecutionTimeLimit = 'PT4H'
 $def.Settings.MultipleInstances = 2
 $def.Settings.DisallowStartIfOnBatteries = $false
 $def.Settings.StopIfGoingOnBatteries = $false

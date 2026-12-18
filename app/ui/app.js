@@ -277,6 +277,15 @@ function renderDrivers() {
   $("drv-attention").textContent = scan ? attention.length : "–";
   $("drv-updates").textContent = updates ? updates.length : "–";
   $("drv-setup").hidden = v.helper !== "setup_needed";
+  const mt = scan?.maker_tool;
+  const maker = { dell: "Dell", lenovo: "Lenovo", hp: "HP" }[mt?.maker] || "";
+  $("drv-maker").hidden = !mt || (mt.installed && !mt.paused_until_utc);
+  $("drv-maker-btn").hidden = !mt || mt.installed;
+  if (mt && mt.paused_until_utc) {
+    $("drv-maker-text").textContent = `${mt.tool} updates are paused until ${new Date(mt.paused_until_utc).toLocaleDateString()} because one caused a problem. Windows Update drivers still install.`;
+  } else if (mt && !mt.installed) {
+    $("drv-maker-text").textContent = `Install ${mt.tool}, ${maker}'s free update tool, and PC Health will also keep ${maker}'s BIOS, chipset and laptop drivers up to date. Windows Update often lags on these.`;
+  }
   const busy = drv.busy || (v.running ? "Installing driver updates…" : "");
   $("drv-status").textContent = busy;
   $("drv-scan").disabled = !!busy;
@@ -314,6 +323,7 @@ function renderDrivers() {
   const r = v.last_run;
   if (r) {
     const card = el("div", { class: "card" }, el("h3", {}, `Last update ${timeAgo(r.finished_utc)}: ${summaryOf(r)}`));
+    for (const n of r.notes || []) card.append(el("div", { class: "muted small" }, n));
     for (const i of r.items.filter((i) => i.outcome !== "skipped" || i.update.kind === "firmware")) {
       card.append(item(el("span", {}, i.update.title, i.detail ? el("div", { class: "muted small" }, i.detail) : null),
         el("span", { class: `tag ${i.outcome}` }, OUTCOME[i.outcome] || i.outcome)));
@@ -365,6 +375,10 @@ async function driverAction(label, fn) {
 
 $("drv-scan").addEventListener("click", () => driverAction("Scanning devices and asking for updates…", () => invoke("scan_drivers", { lookup: true })));
 $("drv-update").addEventListener("click", () => driverAction("Installing driver updates. This can take a while; you can keep working.", () => invoke("update_drivers")));
+$("drv-maker-btn").addEventListener("click", () => {
+  const m = drv.view?.scan?.maker_tool?.maker;
+  if (m) invoke("open_maker_tool_page", { maker: m }).catch(() => {});
+});
 $("drv-setup-btn").addEventListener("click", () => driverAction("Waiting for permission…", () => invoke("setup_driver_helper")));
 $("drv-firmware").addEventListener("change", (e) => driverAction("Waiting for permission…", () => invoke("set_firmware_policy", { enabled: e.target.checked })));
 $("drv-auto").addEventListener("change", async (e) => {

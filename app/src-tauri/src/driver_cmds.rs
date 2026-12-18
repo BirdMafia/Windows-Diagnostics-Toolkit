@@ -170,7 +170,7 @@ fn run_update() -> Result<ApplyResult, String> {
     let started = Utc::now();
     helper::start()?;
     // The helper writes its result when it finishes.
-    let deadline = std::time::Instant::now() + Duration::from_secs(2 * 60 * 60 + 300);
+    let deadline = std::time::Instant::now() + Duration::from_secs(4 * 60 * 60 + 300);
     while std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_secs(3));
         if let Some(r) = drivers::load_last_run() {
@@ -232,6 +232,16 @@ pub async fn undo_driver(inf: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     Err("Undo is only available on Windows.".into())
+}
+
+/// Opens the PC maker's official page for its update tool. Takes the maker,
+/// not a URL, so the page can only open one of the three known addresses.
+#[tauri::command]
+pub fn open_maker_tool_page(app: AppHandle, maker: drivers::oem::Maker) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(maker.tool_url(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
