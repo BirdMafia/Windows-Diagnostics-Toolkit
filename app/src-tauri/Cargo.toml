@@ -1,0 +1,22 @@
+[package]
+name = "pchealth-app"
+description = "PC Health desktop app: tray icon, scheduled checks and alerts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+pchealth-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-notification = "2.8"
+tauri-plugin-autostart = "2.7"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"

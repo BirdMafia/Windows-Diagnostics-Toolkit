@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/pchealth-core", "crates/pchealth-cli"]
-default-members = ["crates/pchealth-core", "crates/pchealth-cli"]
+members = ["crates/pchealth-core", "crates/pchealth-cli", "app/src-tauri"]
+default-members = ["crates/pchealth-core", "crates/pchealth-cli", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

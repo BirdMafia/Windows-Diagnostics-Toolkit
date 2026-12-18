@@ -132,7 +132,7 @@ pub fn history() -> Vec<HistoryEntry> {
         .rev()
         .map(|d| HistoryEntry {
             generated_utc: (now - Duration::days(d)).to_rfc3339(),
-            score: 70,
+            score: (56 + 2 * d) as u8,
             overall: Overall::NeedsAttention,
             complete: true,
             disks: vec![

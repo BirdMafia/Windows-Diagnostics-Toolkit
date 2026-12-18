@@ -162,7 +162,7 @@ pub fn disks() -> Probe<Vec<DiskInfo>> {
         let fs = d.file_system().to_string_lossy().to_string();
         let mount = d.mount_point().to_string_lossy().to_string();
         let total = d.total_space();
-        if total == 0
+        if (total as f64) < GB
             || PSEUDO_FS.contains(&fs.as_str())
             || mount.starts_with("/snap/")
             || mount.starts_with("/boot")

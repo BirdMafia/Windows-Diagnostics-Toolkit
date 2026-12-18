@@ -38,12 +38,12 @@ pub fn check_summary(id: &str, s: &Snapshot) -> String {
     }
     match id {
         "system" => probe_text(&s.system, |d| {
-            format!(
-                "{} {}, up {} days",
-                d.os_name,
-                d.os_version,
-                d.uptime_secs / 86_400
-            )
+            let os = if d.os_version.is_empty() {
+                &d.os_name
+            } else {
+                &d.os_version
+            };
+            format!("{}, up {} days", os, d.uptime_secs / 86_400)
         }),
         "cpu" => probe_text(&s.cpu, |d| {
             format!(

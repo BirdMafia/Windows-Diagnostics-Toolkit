@@ -14,7 +14,11 @@ use pchealth_core::rules::Thresholds;
 use pchealth_core::{demo, paths, report};
 
 #[derive(Parser)]
-#[command(name = "pchealth", version, about = "Read-only PC health checks for Windows, macOS and Linux")]
+#[command(
+    name = "pchealth",
+    version,
+    about = "Read-only PC health checks for Windows, macOS and Linux"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -91,7 +95,10 @@ fn check_id(s: &str) -> Result<String, String> {
     if CHECK_IDS.contains(&s.as_str()) {
         Ok(s)
     } else {
-        Err(format!("unknown check; expected one of: {}", CHECK_IDS.join(", ")))
+        Err(format!(
+            "unknown check; expected one of: {}",
+            CHECK_IDS.join(", ")
+        ))
     }
 }
 
@@ -124,7 +131,10 @@ fn run_check(args: CheckArgs) -> ExitCode {
 
     if !args.demo && !args.no_history {
         if let Err(e) = report::record(&history, &report) {
-            eprintln!("warning: could not save history to {}: {e}", history.path().display());
+            eprintln!(
+                "warning: could not save history to {}: {e}",
+                history.path().display()
+            );
         }
     }
 
@@ -178,7 +188,11 @@ fn show_history(limit: usize, json: bool) -> ExitCode {
                 e.generated_utc,
                 e.score,
                 e.overall_label(),
-                if e.finding_codes.is_empty() { "-".to_string() } else { e.finding_codes.join(", ") }
+                if e.finding_codes.is_empty() {
+                    "-".to_string()
+                } else {
+                    e.finding_codes.join(", ")
+                }
             );
         }
     }
