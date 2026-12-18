@@ -1,6 +1,7 @@
-# Windows Diagnostics Toolkit
+# Windows Diagnostics Toolkit (legacy)
 
-[![Windows checks](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/actions/workflows/windows.yml/badge.svg)](https://github.com/BirdMafia/Windows-Diagnostics-Toolkit/actions/workflows/windows.yml)
+> This is the original Windows-only PowerShell version. It has been replaced by the cross-platform [PC Health](../../README.md) app and CLI, and is kept here for reference. Commands below assume you are in `legacy/powershell`.
+
 
 A PowerShell automation tool that turns local Windows diagnostics into a structured JSON report and a standalone HTML report. Unavailable collectors stay visible as **unknown**, so a permission failure cannot silently become a clean result.
 
