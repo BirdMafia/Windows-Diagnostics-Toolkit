@@ -82,7 +82,8 @@ impl GraphicsUpdate {
         match self.maker {
             GpuMaker::Nvidia => gpu::NVIDIA_INSTALL_ARGS,
             GpuMaker::Amd => gpu::AMD_INSTALL_ARGS,
-            GpuMaker::Intel => gpu::INTEL_INSTALL_ARGS,
+            // Never reached: Intel updates aren't downloaded.
+            GpuMaker::Intel => "",
         }
     }
 
@@ -150,24 +151,23 @@ fn amd_update(card: &Device) -> Result<Option<GraphicsUpdate>, String> {
     }))
 }
 
+/// Intel blocks automated requests to its download pages, so PC Health
+/// doesn't download Intel drivers. Arc and Iris Xe cards get a pointer to
+/// Intel's own updater instead.
 fn intel_update(card: &Device) -> Result<Option<GraphicsUpdate>, String> {
-    let Some(current) = card
+    if card
         .driver_version
         .as_deref()
         .and_then(gpu::intel_build_from_windows)
-    else {
-        // Older Intel graphics: Windows Update's driver is the right one.
-        return Ok(None);
-    };
-    let (latest, url) = gpu::parse_intel_page(&fetch_text(gpu::INTEL_PAGE_URL, "")?)
-        .ok_or("couldn't find the newest driver on Intel's download page")?;
-    Ok(newer(&latest, &current).then(|| GraphicsUpdate {
-        maker: GpuMaker::Intel,
-        device: card.clone(),
-        current,
-        latest,
-        url,
-    }))
+        .is_some()
+    {
+        return Err(format!(
+            "Intel doesn't allow automated downloads. For Intel's newest driver, use Intel Driver & Support Assistant ({})",
+            gpu::INTEL_UPDATER_URL
+        ));
+    }
+    // Older Intel graphics: Windows Update's driver is the right one.
+    Ok(None)
 }
 
 /// Newer drivers for each graphics card, plus notes on cards that couldn't
@@ -192,6 +192,9 @@ pub fn find_updates(devices: &[Device]) -> (Vec<GraphicsUpdate>, Vec<String>) {
         match found {
             Ok(Some(u)) => updates.push(u),
             Ok(None) => {}
+            Err(e) if maker == GpuMaker::Intel => {
+                notes.push(format!("{e}. Until then, Windows Update keeps the Intel graphics driver."))
+            }
             Err(e) => notes.push(format!(
                 "Couldn't check for a newer {} graphics driver: {e}. Windows Update's driver stays.",
                 maker.name()
@@ -346,7 +349,7 @@ pub fn apply(opts: &ApplyOptions, result: &mut ApplyResult) {
     let _ = std::fs::remove_dir_all(&work);
 }
 
-/// Asks each maker's site for its newest driver without installing anything,
+/// Asks NVIDIA and AMD for their newest driver without installing anything,
 /// to confirm the sources still work. NVIDIA is checked with `nvidia_card`.
 pub fn check_sources(nvidia_card: &str) -> Vec<(String, Result<String, String>)> {
     let nvidia = (|| {
@@ -369,14 +372,5 @@ pub fn check_sources(nvidia_card: &str) -> Vec<(String, Result<String, String>)>
             .map(|(v, u)| format!("{v} {u}"))
             .ok_or_else(|| format!("no installer link on AMD's page ({} bytes)", html.len()))
     });
-    let intel = fetch_text(gpu::INTEL_PAGE_URL, "").and_then(|html| {
-        gpu::parse_intel_page(&html)
-            .map(|(v, u)| format!("{v} {u}"))
-            .ok_or_else(|| format!("no driver link on Intel's page ({} bytes)", html.len()))
-    });
-    vec![
-        ("NVIDIA".into(), nvidia),
-        ("AMD".into(), amd),
-        ("Intel".into(), intel),
-    ]
+    vec![("NVIDIA".into(), nvidia), ("AMD".into(), amd)]
 }

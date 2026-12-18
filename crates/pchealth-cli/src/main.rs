@@ -67,7 +67,7 @@ enum DriversCmd {
         /// Also install BIOS and firmware updates.
         #[arg(long)]
         include_firmware: bool,
-        /// Keep Windows Update's graphics driver instead of the newest from NVIDIA, AMD or Intel.
+        /// Keep Windows Update's graphics driver instead of the newest from NVIDIA or AMD.
         #[arg(long)]
         no_newest_graphics: bool,
         /// Print JSON.
@@ -81,7 +81,7 @@ enum DriversCmd {
     },
     /// Show drivers PC Health has installed.
     History,
-    /// Check that NVIDIA, AMD and Intel still publish their newest graphics driver where PC Health looks (Windows).
+    /// Check that NVIDIA and AMD still publish their newest graphics driver where PC Health looks (Windows).
     CheckGraphicsSources {
         /// The NVIDIA card to look up.
         #[arg(long, default_value = "NVIDIA GeForce RTX 4070")]
@@ -92,7 +92,7 @@ enum DriversCmd {
         /// Also install BIOS and firmware updates.
         #[arg(long, value_parser = clap::builder::BoolishValueParser::new())]
         include_firmware: Option<bool>,
-        /// Install the newest graphics driver from NVIDIA, AMD or Intel.
+        /// Install the newest graphics driver from NVIDIA or AMD.
         #[arg(long, value_parser = clap::builder::BoolishValueParser::new())]
         newest_graphics: Option<bool>,
     },

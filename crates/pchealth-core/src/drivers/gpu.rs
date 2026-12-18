@@ -5,9 +5,12 @@
 //! Game Ready DCH driver for Windows 10/11 64-bit, download it from NVIDIA's
 //! download servers, check that NVIDIA signed it, and run its silent install.
 //!
-//! AMD and Intel publish no lookup service, so PC Health reads the newest
-//! driver link from their official download pages. If a page changes and the
-//! link can't be found, nothing is installed and Windows Update's drivers stay.
+//! AMD publishes no lookup service, so PC Health reads the newest driver link
+//! from AMD's official driver page. If the page changes and the link can't be
+//! found, nothing is installed and Windows Update's driver stays.
+//!
+//! Intel's download pages refuse automated requests, so for Intel graphics
+//! PC Health keeps Windows Update's driver and points to Intel's own updater.
 //!
 //! The pure parts live here so they can be tested on any platform; the
 //! Windows module does the downloading and installing.
@@ -313,48 +316,9 @@ pub fn parse_amd_page(html: &str) -> Option<(String, String)> {
     best
 }
 
-/// Intel's Arc and Iris Xe graphics driver page.
-pub const INTEL_PAGE_URL: &str =
-    "https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html";
-/// Silent install, driver only (no extra Intel apps).
-pub const INTEL_INSTALL_ARGS: &str = "-s --noExtras";
-
-/// The newest `gfx_win_101.NNNN.exe` link on Intel's page, as (build, url),
-/// where build is "101.6647".
-pub fn parse_intel_page(html: &str) -> Option<(String, String)> {
-    const PREFIX: &str = "https://downloadmirror.intel.com/";
-    let mut best: Option<(String, String)> = None;
-    let mut pos = 0;
-    while let Some(i) = html[pos..].find(PREFIX) {
-        let start = pos + i;
-        let end = start
-            + html[start..]
-                .find(|c: char| c == '"' || c == '\'' || c.is_whitespace() || c == '<' || c == ')')
-                .unwrap_or(html.len() - start);
-        pos = end;
-        let url = &html[start..end];
-        let file = url.rsplit('/').next().unwrap_or("");
-        let Some(build) = file
-            .strip_prefix("gfx_win_")
-            .and_then(|f| f.strip_suffix(".exe"))
-        else {
-            continue;
-        };
-        if build.is_empty()
-            || !build.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-            || url.contains("..")
-        {
-            continue;
-        }
-        if best
-            .as_ref()
-            .is_none_or(|(v, _)| compare_versions(build, v) == Ordering::Greater)
-        {
-            best = Some((build.to_string(), url.to_string()));
-        }
-    }
-    best
-}
+/// Intel's page for its own updater. Intel's download pages refuse automated
+/// requests, so PC Health doesn't download Intel graphics drivers itself.
+pub const INTEL_UPDATER_URL: &str = "https://www.intel.com/content/www/us/en/support/detect.html";
 
 /// Intel's build ("101.6647") from the Windows driver version ("32.0.101.6647").
 /// Only Arc and Iris Xe drivers (build 101.4000 and later) qualify: older
@@ -476,13 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn intel_page() {
-        let html = r#"<a href="https://downloadmirror.intel.com/851234/gfx_win_101.6647.exe">exe</a>
-<a href="https://downloadmirror.intel.com/851234/gfx_win_101.6647.zip">zip</a>
-<a href="https://downloadmirror.intel.com/840000/gfx_win_101.6557.exe">old</a>"#;
-        let (b, url) = parse_intel_page(html).unwrap();
-        assert_eq!(b, "101.6647");
-        assert!(url.contains("851234"));
+    fn intel_builds() {
         assert_eq!(
             intel_build_from_windows("32.0.101.6557").as_deref(),
             Some("101.6557")
