@@ -97,6 +97,15 @@ fn hide_window(_command: &mut Command) {}
 /// The script is passed with `-EncodedCommand` so no quoting can break it.
 #[cfg(windows)]
 pub fn powershell(script: &str, timeout: Duration) -> Result<String, ErrorCode> {
+    powershell_with_errors(script, timeout).map_err(|(code, _)| code)
+}
+
+/// Like [`powershell`], but a failure also carries PowerShell's error text.
+#[cfg(windows)]
+pub fn powershell_with_errors(
+    script: &str,
+    timeout: Duration,
+) -> Result<String, (ErrorCode, String)> {
     use base64::Engine;
     let full = format!(
         "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; \
@@ -115,13 +124,23 @@ pub fn powershell(script: &str, timeout: Duration) -> Result<String, ErrorCode> 
             &encoded,
         ],
         timeout,
-    )?;
+    )
+    .map_err(|code| (code, String::new()))?;
     if !out.success() {
-        return Err(if looks_like_permission_error(&out.stderr) {
+        let code = if looks_like_permission_error(&out.stderr) {
             ErrorCode::PermissionDenied
         } else {
             ErrorCode::CollectionFailed
-        });
+        };
+        let text = out
+            .stderr
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(6)
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Err((code, text));
     }
     Ok(out.stdout)
 }
