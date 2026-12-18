@@ -102,6 +102,7 @@ pub fn install(source_exe: &Path) -> Result<(), String> {
     // and any rules added by whoever created the folder first.
     let script = format!(
         r#"
+try {{
 $acl = New-Object System.Security.AccessControl.DirectorySecurity
 $acl.SetAccessRuleProtection($true, $false)
 foreach ($entry in @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl'), @('S-1-5-32-545', 'ReadAndExecute'))) {{
@@ -134,15 +135,20 @@ $act.Arguments = '{arg}'
 # SYSTEM and Administrators: full control. Authenticated users: read and run.
 [void]$folder.RegisterTaskDefinition('Driver Updater', $def, 6, 'SYSTEM', $null, 5, 'D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;AU)')
 'ok'
+}} catch {{
+  'error: ' + $_.Exception.Message + ' (script line ' + $_.InvocationInfo.ScriptLineNumber + ')'
+}}
 "#,
         dir = ps(&updater_dir.to_string_lossy()),
         exe = ps(&target.to_string_lossy()),
         arg = RUN_ARG,
     );
-    let out = powershell(&script, Duration::from_secs(120))
-        .map_err(|e| format!("could not register the task: {}", e.describe()))?;
-    if out.trim() != "ok" {
-        return Err("could not register the task".into());
+    let out = cmd::powershell_with_errors(&script, Duration::from_secs(120)).map_err(
+        |(code, text)| format!("could not register the task: {} {text}", code.describe()),
+    )?;
+    let answer = out.trim();
+    if answer != "ok" {
+        return Err(format!("could not register the task: {answer}"));
     }
     std::fs::write(version_file(), crate::report::TOOL_VERSION).map_err(|e| e.to_string())?;
     Ok(())
