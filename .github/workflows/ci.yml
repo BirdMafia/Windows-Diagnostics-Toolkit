@@ -67,6 +67,11 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             test "$(jq '.devices | length' drivers.json)" -gt 0 || { echo "no devices found"; exit 1; }
           fi
+      - name: Graphics driver sources (NVIDIA, AMD; live, nothing installed)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: cargo run -q -p pchealth-cli -- drivers check-graphics-sources
       - name: Driver updater end to end (Windows helper task, runs as SYSTEM)
         if: runner.os == 'Windows'
         timeout-minutes: 25

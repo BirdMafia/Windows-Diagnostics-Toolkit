@@ -67,6 +67,9 @@ enum DriversCmd {
         /// Also install BIOS and firmware updates.
         #[arg(long)]
         include_firmware: bool,
+        /// Keep Windows Update's graphics driver instead of the newest from NVIDIA or AMD.
+        #[arg(long)]
+        no_newest_graphics: bool,
         /// Print JSON.
         #[arg(long)]
         json: bool,
@@ -78,10 +81,20 @@ enum DriversCmd {
     },
     /// Show drivers PC Health has installed.
     History,
-    /// Set whether the background helper also installs BIOS and firmware (needs admin).
+    /// Check that NVIDIA and AMD still publish their newest graphics driver where PC Health looks (Windows).
+    CheckGraphicsSources {
+        /// The NVIDIA card to look up.
+        #[arg(long, default_value = "NVIDIA GeForce RTX 4070")]
+        nvidia_card: String,
+    },
+    /// Set what the background helper installs (needs admin).
     Policy {
+        /// Also install BIOS and firmware updates.
         #[arg(long, value_parser = clap::builder::BoolishValueParser::new())]
-        include_firmware: bool,
+        include_firmware: Option<bool>,
+        /// Install the newest graphics driver from NVIDIA or AMD.
+        #[arg(long, value_parser = clap::builder::BoolishValueParser::new())]
+        newest_graphics: Option<bool>,
     },
 }
 
@@ -357,10 +370,12 @@ fn drivers_cmd(cmd: DriversCmd) -> ExitCode {
         DriversCmd::Apply {
             dry_run,
             include_firmware,
+            no_newest_graphics,
             json,
         } => {
             let r = drivers::apply(&ApplyOptions {
                 include_firmware,
+                newest_graphics: !no_newest_graphics,
                 dry_run,
             });
             if let Err(e) = drivers::record(&r) {
@@ -421,8 +436,45 @@ fn drivers_cmd(cmd: DriversCmd) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        DriversCmd::Policy { include_firmware } => {
-            match (drivers::Policy { include_firmware }).save() {
+        DriversCmd::CheckGraphicsSources { nvidia_card } => {
+            #[cfg(windows)]
+            {
+                let mut ok = true;
+                for (maker, r) in drivers::check_graphics_sources(&nvidia_card) {
+                    match r {
+                        Ok(found) => println!("{maker}: {found}"),
+                        Err(e) => {
+                            ok = false;
+                            println!("{maker}: FAILED: {e}");
+                        }
+                    }
+                }
+                ExitCode::from(if ok { 0 } else { 1 })
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = nvidia_card;
+                println!("Graphics drivers are downloaded directly only on Windows.");
+                ExitCode::SUCCESS
+            }
+        }
+        DriversCmd::Policy {
+            include_firmware,
+            newest_graphics,
+        } => {
+            let mut policy = drivers::Policy::load();
+            if let Some(v) = include_firmware {
+                policy.include_firmware = v;
+            }
+            if let Some(v) = newest_graphics {
+                policy.newest_graphics = v;
+            }
+            println!(
+                "BIOS and firmware: {}. Newest graphics drivers: {}.",
+                if policy.include_firmware { "on" } else { "off" },
+                if policy.newest_graphics { "on" } else { "off" }
+            );
+            match policy.save() {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("error: could not save the policy (run as administrator): {e}");

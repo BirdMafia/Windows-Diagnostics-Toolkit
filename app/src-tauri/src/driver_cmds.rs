@@ -52,8 +52,15 @@ pub fn handle_elevated_args() -> Option<i32> {
                 .is_none_or(|r| r.is_err()),
         ),
         POLICY_ARG => {
-            let include_firmware = args.get(2).map(String::as_str) == Some("on");
-            i32::from((Policy { include_firmware }).save().is_err())
+            // `--set-driver-policy firmware|graphics on|off`
+            let mut policy = Policy::load();
+            let on = args.get(3).map(String::as_str) == Some("on");
+            match args.get(2).map(String::as_str) {
+                Some("firmware") => policy.include_firmware = on,
+                Some("graphics") => policy.newest_graphics = on,
+                _ => return Some(1),
+            }
+            i32::from(policy.save().is_err())
         }
         _ => return None,
     };
@@ -188,6 +195,7 @@ fn run_update() -> Result<ApplyResult, String> {
 fn run_update() -> Result<ApplyResult, String> {
     let r = drivers::apply(&drivers::ApplyOptions {
         include_firmware: true,
+        newest_graphics: true,
         dry_run: false,
     });
     let _ = drivers::record(&r);
@@ -245,12 +253,30 @@ pub fn open_maker_tool_page(app: AppHandle, maker: drivers::oem::Maker) -> Resul
 }
 
 #[tauri::command]
+pub async fn set_graphics_policy(enabled: bool) -> Result<(), String> {
+    let value = if enabled { "on" } else { "off" };
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || {
+        elevate_self(&[POLICY_ARG, "graphics", value])
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    {
+        let _ = value;
+        Err("Graphics drivers come from the system's own updates here.".into())
+    }
+}
+
+#[tauri::command]
 pub async fn set_firmware_policy(enabled: bool) -> Result<(), String> {
     let value = if enabled { "on" } else { "off" };
     #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(move || elevate_self(&[POLICY_ARG, value]))
-        .await
-        .map_err(|e| e.to_string())?;
+    return tauri::async_runtime::spawn_blocking(move || {
+        elevate_self(&[POLICY_ARG, "firmware", value])
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     {
         let _ = value;

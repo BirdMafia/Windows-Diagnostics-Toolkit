@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::model::{ErrorCode, Platform};
 use crate::{paths, report};
 
+pub mod gpu;
+#[cfg(windows)]
+mod gpu_windows;
 #[cfg(windows)]
 pub mod helper;
 #[cfg(target_os = "linux")]
@@ -106,10 +109,28 @@ impl DriverScan {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Policy {
     /// Also install BIOS and firmware updates.
+    #[serde(default)]
     pub include_firmware: bool,
+    /// Install the newest graphics driver straight from NVIDIA, AMD or Intel,
+    /// rather than waiting for Windows Update's (older, very stable) version.
+    #[serde(default = "yes")]
+    pub newest_graphics: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Policy {
+            include_firmware: false,
+            newest_graphics: true,
+        }
+    }
 }
 
 impl Policy {
@@ -129,6 +150,8 @@ impl Policy {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ApplyOptions {
     pub include_firmware: bool,
+    /// Also install the newest graphics driver from the card's maker.
+    pub newest_graphics: bool,
     /// Look up and plan, but install nothing.
     pub dry_run: bool,
 }
@@ -224,6 +247,13 @@ impl ApplyResult {
         }
         s
     }
+}
+
+/// Asks NVIDIA, AMD and Intel for their newest graphics driver without
+/// installing anything, to confirm the download sources still work.
+#[cfg(windows)]
+pub fn check_graphics_sources(nvidia_card: &str) -> Vec<(String, Result<String, String>)> {
+    gpu_windows::check_sources(nvidia_card)
 }
 
 /// Lists every device and its driver, and optionally looks up updates.
@@ -368,6 +398,7 @@ pub fn run_unattended() -> ApplyResult {
     let include_firmware = policy.include_firmware && unplugged.is_none();
     let r = apply(&ApplyOptions {
         include_firmware,
+        newest_graphics: policy.newest_graphics,
         dry_run: false,
     });
     let _ = record(&r);
@@ -464,6 +495,13 @@ pub fn is_firmware_update(title: &str, class: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_policy_files_keep_newest_graphics_on() {
+        let p: Policy = serde_json::from_str(r#"{"include_firmware":true}"#).unwrap();
+        assert!(p.include_firmware && p.newest_graphics);
+        assert!(Policy::default().newest_graphics);
+    }
 
     #[test]
     fn oem_inf_validation() {
